@@ -1,0 +1,32 @@
+# Environment files and local secrets
+**/.env
+**/.env.*
+!**/.env.example
+mobile/env.json
+!mobile/env.example.json
+
+# Android signing keys and properties
+*.jks
+*.keystore
+key.properties
+
+# Flutter and Dart build outputs
+mobile/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/android/.gradle/
+
+# Web build outputs and dependencies
+web/dist/
+web/dist-ssr/
+**/node_modules/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
