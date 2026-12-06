@@ -37,6 +37,7 @@ Insureflow_AI/
    flutter analyze
    flutter test
    ```
+   Pour exécuter l'application en local, utilisez `flutter run --dart-define-from-file=env.json` ou lancez le débogueur IDE via `.vscode/launch.json`, qui lit automatiquement `mobile/env.json`.
 3. Compiler l'APK Android localement ou via **Codemagic** (workflow manuel `android-dev-apk` défini dans `codemagic.yaml`).
 
 ### 2. Back-office web (`web/`)

@@ -5,8 +5,9 @@ import 'core/router/app_router.dart';
 import 'core/supabase/secure_local_storage.dart';
 
 const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-const String _supabasePublishableKey =
-    String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+const String _supabasePublishableKey = String.fromEnvironment(
+  'SUPABASE_PUBLISHABLE_KEY',
+);
 
 // Initializes supabase with encrypted session storage and launches the app.
 Future<void> main() async {
@@ -20,9 +21,7 @@ Future<void> main() async {
   await Supabase.initialize(
     url: _supabaseUrl,
     publishableKey: _supabasePublishableKey,
-    authOptions: FlutterAuthClientOptions(
-      localStorage: SecureLocalStorage(),
-    ),
+    authOptions: FlutterAuthClientOptions(localStorage: SecureLocalStorage()),
   );
 
   runApp(const ProviderScope(child: InsureFlowApp()));
@@ -63,7 +62,7 @@ class ConfigErrorApp extends StatelessWidget {
             padding: EdgeInsets.all(24),
             child: Text(
               'Configuration Supabase manquante. '
-              'Lancez l’application avec --dart-define-from-file=env.example.json.',
+              'Lancez l’application avec --dart-define-from-file=env.json.',
               textAlign: TextAlign.center,
             ),
           ),

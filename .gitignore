@@ -26,7 +26,6 @@ web/dist-ssr/
 **/node_modules/
 
 # Editor and OS files
-.vscode/
 .idea/
 .DS_Store
 Thumbs.db
