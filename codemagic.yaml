@@ -14,4 +14,4 @@ workflows:
       - name: Build Android debug APK
         script: flutter build apk --debug
     artifacts:
-      - mobile/build/app/outputs/flutter-apk/*.apk
+      - "**/build/app/outputs/flutter-apk/*.apk"
