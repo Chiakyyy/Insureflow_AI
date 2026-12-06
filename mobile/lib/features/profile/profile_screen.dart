@@ -1,0 +1,227 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../auth/auth_controller.dart';
+import 'profile_model.dart';
+import 'profile_repository.dart';
+
+// Displays and updates the policyholder profile with guaranteed sign-out access.
+class ProfileScreen extends ConsumerStatefulWidget {
+  const ProfileScreen({super.key});
+
+  @override
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  String _selectedLanguage = 'fr';
+  String? _hydratedProfileId;
+  bool _isSaving = false;
+  String? _feedbackMessage;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  // Populates form fields once when the profile data arrives.
+  void _hydrateFields(UserProfile profile) {
+    if (_hydratedProfileId == profile.id) {
+      return;
+    }
+    _hydratedProfileId = profile.id;
+    _nameController.text = profile.displayName ?? '';
+    _phoneController.text = profile.phone ?? '';
+    _selectedLanguage = profile.preferredLanguage;
+  }
+
+  // Saves the updated profile fields to supabase.
+  Future<void> _saveProfile(UserProfile profile) async {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _feedbackMessage = null;
+    });
+
+    try {
+      await ref.read(profileRepositoryProvider).updateProfile(
+            userId: profile.id,
+            displayName: _nameController.text,
+            phone: _phoneController.text,
+            preferredLanguage: _selectedLanguage,
+          );
+      ref.invalidate(currentProfileProvider);
+      if (mounted) {
+        setState(() {
+          _feedbackMessage = 'Profil enregistré.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _feedbackMessage = 'Impossible d’enregistrer le profil.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profileAsync = ref.watch(currentProfileProvider);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Profil')),
+      body: Column(
+        children: [
+          Expanded(
+            child: profileAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, __) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Impossible de charger votre profil.',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: () => ref.invalidate(currentProfileProvider),
+                        child: const Text('Réessayer'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              data: (profile) {
+                if (profile == null) {
+                  return Center(
+                    child: OutlinedButton(
+                      onPressed: () => ref.invalidate(currentProfileProvider),
+                      child: const Text('Réessayer'),
+                    ),
+                  );
+                }
+
+                _hydrateFields(profile);
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.blueGrey.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'Données fictives uniquement • Aucune CIN requise',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _nameController,
+                          decoration: const InputDecoration(
+                            labelText: 'Nom affiché',
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Veuillez saisir un nom affiché.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _phoneController,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Téléphone facultatif',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        DropdownButtonFormField<String>(
+                          value: _selectedLanguage,
+                          decoration: const InputDecoration(
+                            labelText: 'Langue préférée',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'fr',
+                              child: Text('Français'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'ar',
+                              child: Text('Arabe'),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() {
+                                _selectedLanguage = value;
+                              });
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        if (_feedbackMessage != null) ...[
+                          Text(_feedbackMessage!),
+                          const SizedBox(height: 12),
+                        ],
+                        FilledButton(
+                          onPressed:
+                              _isSaving ? null : () => _saveProfile(profile),
+                          child: Text(
+                            _isSaving ? 'Enregistrement...' : 'Enregistrer',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () =>
+                      ref.read(authControllerProvider.notifier).signOut(),
+                  icon: const Icon(Icons.logout),
+                  label: const Text('Se déconnecter'),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

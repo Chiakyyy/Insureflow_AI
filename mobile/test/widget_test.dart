@@ -1,20 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:insureflow_mobile/main.dart';
 
-// Verifies that the home screen renders the title, banner, and smoke-test actions.
+// Verifies that the configuration error screen renders clearly when keys are absent.
 void main() {
-  testWidgets('Renders InsureFlow AI home screen and smoke-test actions',
+  testWidgets('Renders configuration notice when supabase keys are missing',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const InsureFlowApp());
+    await tester.pumpWidget(const ConfigErrorApp());
 
     expect(find.text('InsureFlow AI'), findsOneWidget);
     expect(
-      find.text(
-        'Application de démonstration — données fictives uniquement, sans valeur contractuelle',
-      ),
+      find.textContaining('Configuration Supabase manquante'),
       findsOneWidget,
     );
-    expect(find.text('Tester la caméra'), findsNWidgets(2));
-    expect(find.text('Tester la position GPS'), findsNWidgets(2));
   });
 }

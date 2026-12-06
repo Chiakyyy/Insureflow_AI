@@ -31,3 +31,32 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Pourquoi ne pas appeler l'API Cloudflare Workers AI directement depuis Flutter ?**  
 **R :** Appeler un fournisseur d'IA depuis le client exposerait le `CLOUDFLARE_API_TOKEN` dans l'APK, permettant à n'importe qui d'abuser du quota. Passer par une **Supabase Edge Function** garde le token côté serveur, permet de valider le JWT de l'appelant et de journaliser ou limiter les appels.
+
+---
+
+## Phase P1 — Authentification, isolation des rôles et RLS en profondeur
+
+### 1. Justifications des bibliothèques (`mobile/`)
+
+- **`flutter_riverpod` :** Gestion d'état réactive et sûre à la compilation. Permet d'invalider immédiatement tous les providers liés à l'utilisateur (`ref.invalidate(currentProfileProvider)`) lors de la déconnexion ou de l'expiration de session.
+- **`go_router` :** Routage déclaratif compatible avec les deep links (`insureflowai://login-callback`), les redirections centralisées selon l'état d'authentification (`redirect`), et la navigation persistante à 5 onglets via `StatefulShellRoute.indexedStack`.
+- **`flutter_secure_storage` :** Stocke le jeton de session JWT dans le Keystore Android (`encryptedSharedPreferences: true`) ou le Keychain iOS, au lieu de `SharedPreferences` en clair.
+
+### 2. Défense en profondeur côté PostgreSQL & Storage (`001_auth_profiles_roles_rls.sql`)
+
+- **Auto-provisioning sécurisé (`handle_new_user`) :** Trigger `SECURITY DEFINER SET search_path = public` sur `auth.users` qui force `role = 'assure'` à l'inscription, sans jamais faire confiance aux métadonnées envoyées par le client.
+- **Anti-escalade de privilèges (`prevent_role_escalation`) :** Trigger `BEFORE UPDATE` sur `public.profiles` qui rejette toute modification de la colonne `role` si l'appelant n'est pas un administrateur base de données (`postgres`, `supabase_admin`, `service_role`).
+- **Helper sans récursion (`current_user_role()`) :** Fonction `SECURITY DEFINER` permettant aux politiques RLS de lire le rôle de l'utilisateur connecté sans déclencher de boucle infinie sur `public.profiles`.
+- **Privilèges explicites + RLS + Storage privé :** `GRANT` explicite pour `authenticated`, politiques `USING` / `WITH CHECK` sur `public.profiles`, et buckets privés (`policy-documents`, `claim-attachments`) isolés par préfixe UUID (`(storage.foldername(name))[1] = auth.uid()::text`).
+
+### 3. Flux d'authentification de bout en bout
+
+`SupabaseAuth` → `SecureLocalStorage` (chiffrement matériel) → `Riverpod AuthController` (écoute `onAuthStateChange` + chargement du profil) → `GoRouter redirect` (garde `/login`, `/staff-blocked`, ou les 5 onglets assuré) → `PostgreSQL RLS` (vérification du JWT et du rôle à chaque requête).
+
+### 4. Banque de Q&A d'entretien (Phase P1)
+
+**Q : Pourquoi faut-il à la fois `GRANT` et `RLS` dans PostgreSQL ?**  
+**R :** `GRANT` contrôle l'accès au niveau de la table (qui peut exécuter `SELECT`, `INSERT`, `UPDATE`, `DELETE`), tandis que `RLS` filtre chaque ligne individuellement selon `auth.uid()` et le rôle. Sans `GRANT`, l'utilisateur est bloqué avant même l'évaluation des politiques RLS ; sans `RLS`, un utilisateur authentifié pourrait lire ou modifier les lignes des autres assurés.
+
+**Q : Comment empêcher une fuite de données entre deux comptes sur un même téléphone partagé ?**  
+**R :** Lors de la déconnexion (`signOut`), `AuthController` supprime la session chiffrée dans `SecureLocalStorage` et invalide immédiatement les providers Riverpod (`ref.invalidate(currentProfileProvider)`), garantissant qu'aucune donnée en mémoire ne persiste pour le compte suivant.
