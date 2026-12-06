@@ -60,3 +60,34 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Comment empêcher une fuite de données entre deux comptes sur un même téléphone partagé ?**  
 **R :** Lors de la déconnexion (`signOut`), `AuthController` supprime la session chiffrée dans `SecureLocalStorage` et invalide immédiatement les providers Riverpod (`ref.invalidate(currentProfileProvider)`), garantissant qu'aucune donnée en mémoire ne persiste pour le compte suivant.
+
+---
+
+## Phase P2 — Modélisation relationnelle, archivage traçable et cycle de vie des justificatifs
+
+### 1. Justifications des bibliothèques et de la conception
+
+- **`file_picker` + `url_launcher` :** Permettent de sélectionner des PDF ou images locales puis d'ouvrir les PDF via une URL signée éphémère (5 minutes), tandis que les images sont prévisualisées dans l'application via `InteractiveViewer`.
+- **Inspection des magic bytes (`PolicyDocumentService.detectMimeType`) :** Vérifie la signature binaire réelle (`%PDF-`, `FF D8 FF`, `89 50 4E 47`, `RIFF...WEBP`) en plus de la taille maximale (5 Mo) pour bloquer les exécutables déguisés dont seule l'extension ou le MIME aurait été falsifié.
+- **Archivage (`is_archived`) et traçabilité (`replaced_by_id`) :** En assurance, la suppression physique détruit l'historique d'audit. L'archivage (`is_archived = true`), `ON DELETE RESTRICT` sur les clés étrangères et le chaînage `replaced_by_id` sur `policy_documents` conservent une piste d'audit complète.
+
+### 2. RLS inter-tables et invariants serveur (`002_vehicles_policies_documents.sql`)
+
+- **Contrainte de dates (`CHECK (end_date >= start_date)`) :** Empêche toute date d'échéance antérieure à la date de début directement au niveau PostgreSQL.
+- **Triggers d'intégrité (`guard_policy_integrity`, `guard_policy_document_integrity`) :** Bloquent le changement de `owner_id` et empêchent un assuré de s'auto-attribuer `is_verified = true` ou `verification_status = 'verifie'`.
+- **Vérification de propriété par `EXISTS` :** Les politiques `INSERT`/`UPDATE` sur `policies` et `policy_documents` vérifient que le `vehicle_id` et le `policy_id` référencés appartiennent bien à `auth.uid()`.
+
+### 3. Flux d'interaction
+
+`PolicyFormScreen` → `PolicyDocumentService` (validation taille + magic bytes → upload dans le bucket privé `policy-documents` → insertion dans `public.policy_documents` avec suppression du fichier Storage en cas d'échec SQL) → invalidation des providers Riverpod → mise à jour en direct de `/contrats` et des alertes d'échéance sur `/accueil`.
+
+### 4. Banque de Q&A d'entretien (Phase P2)
+
+**Q : Pourquoi archiver (`is_archived`) au lieu d'utiliser `DELETE` sur les véhicules et contrats ?**  
+**R :** Dans un domaine réglementé comme l'assurance, un sinistre passé ou un justificatif remplacé doit rester rattaché au contrat et au véhicule d'origine. `is_archived` + `ON DELETE RESTRICT` + `replaced_by_id` préservent l'intégrité historique.
+
+**Q : Comment éviter les fichiers orphelins entre PostgreSQL et Object Storage ?**  
+**R :** Si l'insertion de métadonnées dans `public.policy_documents` échoue après l'upload dans le bucket privé, le bloc `catch` supprime immédiatement l'objet Storage nouvellement créé avant de propager l'erreur.
+
+**Q : Comment empêcher un utilisateur A d'attacher un contrat au véhicule d'un utilisateur B ?**  
+**R :** En plus de vérifier `auth.uid() = owner_id`, la politique RLS `WITH CHECK` exécute une sous-requête `EXISTS` confirmant que `vehicles.owner_id = auth.uid()`.

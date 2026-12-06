@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../policies/policies_repository.dart';
 import '../profile/profile_model.dart';
 import '../profile/profile_repository.dart';
 
@@ -57,6 +58,8 @@ class AuthController extends Notifier<AuthState> {
   Future<void> _handleSessionChange(Session? session) async {
     if (session == null) {
       ref.invalidate(currentProfileProvider);
+      ref.invalidate(activeVehiclesProvider);
+      ref.invalidate(homePolicyAlertsProvider);
       state = const AuthState(status: AuthStatus.unauthenticated);
       return;
     }
@@ -83,6 +86,8 @@ class AuthController extends Notifier<AuthState> {
   Future<void> signOut() async {
     await Supabase.instance.client.auth.signOut();
     ref.invalidate(currentProfileProvider);
+    ref.invalidate(activeVehiclesProvider);
+    ref.invalidate(homePolicyAlertsProvider);
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
 

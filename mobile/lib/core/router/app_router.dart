@@ -8,8 +8,10 @@ import '../../features/auth/register_screen.dart';
 import '../../features/auth/staff_blocked_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/placeholders/assistance_screen.dart';
-import '../../features/placeholders/contracts_screen.dart';
 import '../../features/placeholders/claims_screen.dart';
+import '../../features/policies/contracts_list_screen.dart';
+import '../../features/policies/policy_detail_screen.dart';
+import '../../features/policies/policy_form_screen.dart';
 import '../../features/profile/profile_screen.dart';
 
 // Provides the application router with auth guards and five-tab navigation.
@@ -76,7 +78,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/contrats',
-                builder: (context, state) => const ContractsScreen(),
+                builder: (context, state) => const ContractsListScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'nouveau',
+                    builder: (context, state) => const PolicyFormScreen(),
+                  ),
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) => PolicyDetailScreen(
+                      policyId: state.pathParameters['id']!,
+                    ),
+                    routes: [
+                      GoRoute(
+                        path: 'modifier',
+                        builder: (context, state) => PolicyFormScreen(
+                          policyId: state.pathParameters['id'],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ],
           ),
