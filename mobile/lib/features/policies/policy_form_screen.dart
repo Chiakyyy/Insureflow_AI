@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'policies_repository.dart';
 import 'policy_document_service.dart';
+import '../scanner/screens/document_capture_screen.dart';
+import '../scanner/screens/ocr_verification_screen.dart';
 
 // Provides a form to create or edit a vehicle and its insurance policy.
 class PolicyFormScreen extends ConsumerStatefulWidget {
@@ -156,6 +158,59 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
     }
   }
 
+  // Opens the smart scanner and applies confirmed ocr fields to the form.
+  Future<void> _openScanner() async {
+    final confirmed = await Navigator.of(context).push<ConfirmedScanData>(
+      MaterialPageRoute(
+        builder: (_) => DocumentCaptureScreen(
+          initialDocumentType: _selectedDocType == 'carte_grise'
+              ? 'carte_grise'
+              : 'attestation',
+        ),
+      ),
+    );
+    if (confirmed == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _selectedDocType = confirmed.documentType;
+      _pickedFile = PickedPolicyFile(
+        fileName: confirmed.originalFileName,
+        bytes: confirmed.originalBytes,
+        mimeType: confirmed.originalMimeType,
+      );
+      if (confirmed.plateNumber != null) {
+        _createNewVehicle = true;
+        _plateController.text = confirmed.plateNumber!;
+      }
+      if (confirmed.brand != null) {
+        _brandController.text = confirmed.brand!;
+      }
+      if (confirmed.model != null) {
+        _modelController.text = confirmed.model!;
+      }
+      if (confirmed.year != null) {
+        _yearController.text = confirmed.year!.toString();
+      }
+      if (confirmed.vin != null) {
+        _vinController.text = confirmed.vin!;
+      }
+      if (confirmed.insurerName != null) {
+        _insurerController.text = confirmed.insurerName!;
+      }
+      if (confirmed.policyNumber != null) {
+        _policyNumberController.text = confirmed.policyNumber!;
+      }
+      if (confirmed.startDate != null) {
+        _startDate = confirmed.startDate!;
+      }
+      if (confirmed.endDate != null) {
+        _endDate = confirmed.endDate!;
+      }
+    });
+  }
+
   // Validates and saves the vehicle, policy, and optional document.
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) {
@@ -275,6 +330,11 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                         style: TextStyle(fontSize: 13),
                       ),
                     ),
+                    OutlinedButton.icon(
+                      onPressed: _isSaving ? null : _openScanner,
+                      icon: const Icon(Icons.document_scanner_outlined),
+                      label: const Text('Scanner un document (OCR)'),
+                    ),
                     const SizedBox(height: 16),
                     if (_errorMessage != null) ...[
                       Container(
@@ -288,7 +348,12 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                           style: TextStyle(color: Colors.red.shade900),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                      onPressed: _isSaving ? null : _openScanner,
+                      icon: const Icon(Icons.document_scanner_outlined),
+                      label: const Text('Scanner un document (OCR)'),
+                    ),
+                    const SizedBox(height: 16),
                     ],
                     vehiclesAsync.when(
                       loading: () => const LinearProgressIndicator(),

@@ -91,3 +91,30 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Comment empêcher un utilisateur A d'attacher un contrat au véhicule d'un utilisateur B ?**  
 **R :** En plus de vérifier `auth.uid() = owner_id`, la politique RLS `WITH CHECK` exécute une sous-requête `EXISTS` confirmant que `vehicles.owner_id = auth.uid()`.
+
+---
+
+## Phase P3 — OCR local, intégrité des preuves et extraction déterministe
+
+### 1. Justifications des bibliothèques et de l'architecture
+
+- **`google_mlkit_text_recognition` (on-device) :** Exécute la reconnaissance de texte latin directement sur le téléphone, sans latence réseau, sans coût cloud et sans exposer de documents sensibles à un tiers avant validation.
+- **`image` (pure Dart) :** Choisi comme unique bibliothèque de rotation et compression pour éviter les conflits de compilation native sur Codemagic tout en garantissant un comportement déterministe.
+
+### 2. Intégrité des preuves vs prétraitement OCR (`ScannerImageService`)
+
+- Le fichier original capturé ou importé est conservé **intact** (jusqu'à 5 Mo) pour l'upload dans le bucket privé `policy-documents`.
+- Une copie temporaire JPEG redimensionnée (`<= 1600px`) et pivotée selon la demande de l'utilisateur est écrite dans `Directory.systemTemp` uniquement pour ML Kit et l'aperçu, puis supprimée dès la confirmation, l'annulation ou la déconnexion (`cleanupTempFiles()`).
+
+### 3. Limites de script et validation humaine (« Human-in-the-Loop »)
+
+- Le modèle latin de ML Kit ne décode pas l'écriture arabe native ; un bandeau explicite invite donc l'assuré à compléter manuellement les mentions en arabe ou illisibles.
+- L'extraction repose sur des expressions régulières déterministes (aucune génération par IA), laissant tout champ non détecté vide (`À compléter`) afin d'éviter toute valeur inventée.
+
+### 4. Banque de Q&A d'entretien (Phase P3)
+
+**Q : Pourquoi ne pas compresser directement le fichier original avant de l'uploader ?**  
+**R :** Modifier ou re-compresser la preuve originale peut dégrader des détails utiles à la vérification d'un gestionnaire. Garder l'original intact pour le stockage et une copie temporaire allégée pour l'OCR concilie rapidité et valeur probante.
+
+**Q : Comment gérer un refus de permission caméra sans bloquer l'assuré ?**  
+**R :** La permission n'est demandée qu'au clic sur `Ouvrir la caméra`. En cas de refus, l'écran propose immédiatement `Importer depuis la galerie` ou `Saisir manuellement`.

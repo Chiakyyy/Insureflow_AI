@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../policies/policies_repository.dart';
 import '../profile/profile_model.dart';
 import '../profile/profile_repository.dart';
+import '../scanner/services/scanner_image_service.dart';
 
 // Enumerates the authentication lifecycle states.
 enum AuthStatus { loading, unauthenticated, authenticated }
@@ -84,6 +85,7 @@ class AuthController extends Notifier<AuthState> {
 
   // Signs out the current user and clears cached user providers.
   Future<void> signOut() async {
+    await ref.read(scannerImageServiceProvider).cleanupTempFiles();
     await Supabase.instance.client.auth.signOut();
     ref.invalidate(currentProfileProvider);
     ref.invalidate(activeVehiclesProvider);

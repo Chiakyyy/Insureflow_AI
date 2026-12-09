@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'policies_repository.dart';
+import 'policy_document_service.dart';
 import 'policy_models.dart';
 import 'policy_status_helper.dart';
+import '../scanner/screens/document_capture_screen.dart';
+import '../scanner/screens/ocr_verification_screen.dart';
 
 // Displays full details, private documents, and actions for a contract.
 class PolicyDetailScreen extends ConsumerStatefulWidget {
@@ -251,6 +254,51 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
                   Text(
                     'Justificatifs privés',
                     style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  TextButton.icon(
+                    onPressed: _isBusy
+                        ? null
+                        : () async {
+                            final confirmed = await Navigator.of(context)
+                                .push<ConfirmedScanData>(
+                              MaterialPageRoute(
+                                builder: (_) => const DocumentCaptureScreen(
+                                  initialDocumentType: 'attestation',
+                                ),
+                              ),
+                            );
+                            if (confirmed == null || !mounted) {
+                              return;
+                            }
+                            setState(() {
+                              _isBusy = true;
+                            });
+                            try {
+                              await ref
+                                  .read(policyDocumentServiceProvider)
+                                  .uploadDocument(
+                                    file: PickedPolicyFile(
+                                      fileName: confirmed.originalFileName,
+                                      bytes: confirmed.originalBytes,
+                                      mimeType: confirmed.originalMimeType,
+                                    ),
+                                    policyId: policy.id,
+                                    vehicleId: policy.vehicleId,
+                                    documentType: confirmed.documentType,
+                                  );
+                              ref.invalidate(
+                                policyDetailProvider(widget.policyId),
+                              );
+                            } finally {
+                              if (mounted) {
+                                setState(() {
+                                  _isBusy = false;
+                                });
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.document_scanner_outlined),
+                    label: const Text('Scanner un document (OCR)'),
                   ),
                   TextButton.icon(
                     onPressed: _isBusy ? null : () => _uploadOrReplace(policy),

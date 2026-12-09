@@ -55,7 +55,17 @@
 			<array>
 				<string>insureflowai</string>
 			</array>
-		</dict>
+			<!-- Camera and photo library usage descriptions for document scanning. -->
+	<key>NSCameraUsageDescription</key>
+	<string>InsureFlow AI utilise la caméra pour numériser vos justificatifs d’assurance.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>InsureFlow AI accède à vos photos pour importer vos justificatifs d’assurance.</string>
+</dict>
 	</array>
+	<!-- Camera and photo library usage descriptions for document scanning. -->
+	<key>NSCameraUsageDescription</key>
+	<string>InsureFlow AI utilise la caméra pour numériser vos justificatifs d’assurance.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>InsureFlow AI accède à vos photos pour importer vos justificatifs d’assurance.</string>
 </dict>
 </plist>
