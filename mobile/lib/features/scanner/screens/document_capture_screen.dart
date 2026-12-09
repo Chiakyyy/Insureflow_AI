@@ -22,6 +22,7 @@ class DocumentCaptureScreen extends ConsumerStatefulWidget {
 
 class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
   final ImagePicker _picker = ImagePicker();
+  late final ScannerImageService _scannerImageService;
   late String _documentType;
   Uint8List? _originalBytes;
   String? _originalFileName;
@@ -33,12 +34,14 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
   @override
   void initState() {
     super.initState();
+    // Caches the scanner image service before the widget can be unmounted.
+    _scannerImageService = ref.read(scannerImageServiceProvider);
     _documentType = widget.initialDocumentType;
   }
 
   @override
   void dispose() {
-    ref.read(scannerImageServiceProvider).cleanupTempFiles();
+    _scannerImageService.cleanupTempFiles();
     super.dispose();
   }
 
@@ -61,17 +64,19 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
 
     try {
       final XFile? picked = await _picker.pickImage(source: source);
-      if (picked == null) {
+      if (picked == null || !mounted) {
         return;
       }
 
       final bytes = await picked.readAsBytes();
-      final prepared =
-          await ref.read(scannerImageServiceProvider).prepareScanImages(
-                originalBytes: bytes,
-                originalFileName: picked.name,
-                rotationQuarterTurns: 0,
-              );
+      if (!mounted) {
+        return;
+      }
+      final prepared = await _scannerImageService.prepareScanImages(
+        originalBytes: bytes,
+        originalFileName: picked.name,
+        rotationQuarterTurns: 0,
+      );
 
       if (mounted) {
         setState(() {
@@ -111,12 +116,11 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
 
     try {
       final nextTurns = (_rotationTurns + 1) % 4;
-      final prepared =
-          await ref.read(scannerImageServiceProvider).prepareScanImages(
-                originalBytes: _originalBytes!,
-                originalFileName: _originalFileName!,
-                rotationQuarterTurns: nextTurns,
-              );
+      final prepared = await _scannerImageService.prepareScanImages(
+        originalBytes: _originalBytes!,
+        originalFileName: _originalFileName!,
+        rotationQuarterTurns: nextTurns,
+      );
       if (mounted) {
         setState(() {
           _rotationTurns = nextTurns;
@@ -162,7 +166,7 @@ class _DocumentCaptureScreenState extends ConsumerState<DocumentCaptureScreen> {
       );
 
       if (confirmed != null && mounted) {
-        await ref.read(scannerImageServiceProvider).cleanupTempFiles();
+        await _scannerImageService.cleanupTempFiles();
         if (mounted) {
           Navigator.of(context).pop(confirmed);
         }

@@ -248,8 +248,12 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
                 ),
               ],
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // Wraps the section header and action buttons cleanly on narrow screens.
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   Text(
                     'Justificatifs privés',
@@ -316,7 +320,12 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
                       leading: Icon(
                         doc.isPdf ? Icons.picture_as_pdf : Icons.image_outlined,
                       ),
-                      title: Text(doc.fileName),
+                      // Prevents long filenames from overflowing the trailing action icons.
+                      title: Text(
+                        doc.fileName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       subtitle: Text('Statut : ${doc.verificationStatus}'),
                       trailing: Wrap(
                         spacing: 4,

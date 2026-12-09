@@ -1,0 +1,87 @@
+{
+  "doc_01_attestation_net_wafa.png": {
+    "document_type": "attestation",
+    "insurer_name": "Wafa Assurance",
+    "policy_number": "POL-2026-88412",
+    "start_date": "2026-03-01",
+    "end_date": "2027-02-28",
+    "plate_number": "45821-A-26"
+  },
+  "doc_02_attestation_net_allianz.png": {
+    "document_type": "attestation",
+    "insurer_name": "Allianz",
+    "policy_number": "ALZ-99301-MA",
+    "start_date": "2026-06-15",
+    "end_date": "2027-06-14",
+    "plate_number": "12094-B-6"
+  },
+  "doc_03_attestation_atlantasanad.png": {
+    "document_type": "attestation",
+    "insurer_name": "AtlantaSanad",
+    "policy_number": "ATL-2026-4410",
+    "start_date": "2026-01-10",
+    "end_date": "2027-01-09",
+    "plate_number": "78310-D-1"
+  },
+  "doc_04_attestation_expiring.png": {
+    "document_type": "attestation",
+    "insurer_name": "Sanlam",
+    "policy_number": "SLM-77219",
+    "start_date": "2026-01-01",
+    "end_date": "2026-12-25",
+    "plate_number": "33490-H-33"
+  },
+  "doc_05_carte_grise_dacia.png": {
+    "document_type": "carte_grise",
+    "plate_number": "51902-A-26",
+    "brand": "Dacia",
+    "model": "Sandero",
+    "year": 2023,
+    "vin": "UU15SDN4567890123"
+  },
+  "doc_06_carte_grise_renault.png": {
+    "document_type": "carte_grise",
+    "plate_number": "88214-B-6",
+    "brand": "Renault",
+    "model": "Clio",
+    "year": 2022,
+    "vin": "VF1RJA00987654321"
+  },
+  "doc_07_carte_grise_hyundai.png": {
+    "document_type": "carte_grise",
+    "plate_number": "19405-E-1",
+    "brand": "Hyundai",
+    "model": "Tucson",
+    "year": 2024,
+    "vin": "KMHJ3814MPU112233"
+  },
+  "doc_08_bilingue_fr_ar_carte_grise.png": {
+    "document_type": "carte_grise",
+    "plate_number": "64210-A-26",
+    "brand": "Peugeot",
+    "model": "208",
+    "year": 2021,
+    "vin": "VR3UPHMZ8M1234567",
+    "arabic_manual_fields": {
+      "owner_name": "أمين بناني",
+      "address": "الدار البيضاء"
+    }
+  },
+  "doc_09_rotated_90_attestation.png": {
+    "document_type": "attestation",
+    "insurer_name": "Wafa Assurance",
+    "policy_number": "POL-2026-55109",
+    "start_date": "2026-09-01",
+    "end_date": "2027-08-31",
+    "requires_rotation_degrees": 90
+  },
+  "doc_10_blurry_low_contrast.png": {
+    "document_type": "carte_grise",
+    "plate_number": "90112-B-15",
+    "brand": "Volkswagen",
+    "model": "Golf",
+    "year": 2020,
+    "vin": "WVWZZZAUZLP009988",
+    "expected_fallback": "manual_completion"
+  }
+}
