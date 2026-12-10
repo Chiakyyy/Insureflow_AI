@@ -87,8 +87,10 @@ create trigger trg_prevent_role_escalation
   for each row
   execute function public.prevent_role_escalation();
 
--- Grants explicit schema and table privileges to authenticated users.
-grant usage on schema public to authenticated;
+-- Grants explicit schema and table privileges to service_role and authenticated users.
+grant usage on schema public to service_role, authenticated;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
 grant select, insert, update, delete on table public.profiles to authenticated;
 
 -- Enables row-level security on the profiles table.

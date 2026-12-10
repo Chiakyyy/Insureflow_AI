@@ -126,13 +126,18 @@ Deno.serve(async (req) => {
       return jsonResponse(existingClaim, 200);
     }
 
-    const incidentAt = new Date(incidentAtRaw);
-    if (Number.isNaN(incidentAt.getTime()) || incidentAt.getTime() > Date.now()) {
+    // Allows a five-minute clock-skew window while rejecting future dates.
+    const incidentMs = Date.parse(incidentAtRaw);
+    if (
+      Number.isNaN(incidentMs) ||
+      incidentMs > Date.now() + 5 * 60 * 1000
+    ) {
       return jsonResponse(
         { error: "La date du sinistre ne peut pas être dans le futur." },
         422,
       );
     }
+    const incidentAt = new Date(incidentMs);
 
     const { data: policy } = await adminClient
       .from("policies")

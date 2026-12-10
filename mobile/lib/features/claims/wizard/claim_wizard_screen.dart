@@ -52,7 +52,8 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
 
   String _claimType = 'materiel';
   bool _isSafetyBlockedType = false;
-  DateTime _incidentAt = DateTime.now();
+  // Clamps initial incident time slightly in the past to avoid clock skew.
+  DateTime _incidentAt = DateTime.now().subtract(const Duration(minutes: 1));
   double? _latitude;
   double? _longitude;
   String _driverType = 'assure';
@@ -260,7 +261,7 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
         'policy_id': _selectedPolicy!.id,
         'vehicle_id': _selectedPolicy!.vehicleId,
         'claim_type': _claimType,
-        'incident_at': _incidentAt.toIso8601String(),
+        'incident_at': _incidentAt.toUtc().toIso8601String(),
         'location_label': _locationController.text.trim(),
         'latitude': _latitude,
         'longitude': _longitude,
