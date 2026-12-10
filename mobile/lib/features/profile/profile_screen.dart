@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../auth/auth_controller.dart';
+import '../claims/offline/offline_drafts_db.dart';
+import '../notifications/services/expiry_reminder_service.dart';
 import 'profile_model.dart';
 import 'profile_repository.dart';
 
@@ -78,9 +81,54 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  // Checks for unsent offline drafts before signing out.
+  Future<void> _handleSignOut() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null) {
+      final db = ref.read(offlineDraftsDbProvider);
+      final hasUnsent = await db.hasUnsentDrafts(user.id);
+      if (hasUnsent && mounted) {
+        final action = await showDialog<String>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Brouillons non envoyés'),
+            content: const Text(
+              'Vous avez des brouillons de sinistres non transmis sur cet appareil. '
+              'Souhaitez-vous les conserver pour votre prochaine connexion ou les supprimer ?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop('cancel'),
+                child: const Text('Annuler'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop('purge'),
+                child: const Text('Supprimer'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop('keep'),
+                child: const Text('Conserver'),
+              ),
+            ],
+          ),
+        );
+
+        if (action == null || action == 'cancel') {
+          return;
+        }
+        if (action == 'purge') {
+          await db.purgeOwnerDrafts(user.id);
+        }
+      }
+    }
+
+    await ref.read(authControllerProvider.notifier).signOut();
+  }
+
   @override
   Widget build(BuildContext context) {
     final profileAsync = ref.watch(currentProfileProvider);
+    final remindersEnabled = ref.watch(expiryRemindersEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profil')),
@@ -198,6 +246,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             _isSaving ? 'Enregistrement...' : 'Enregistrer',
                           ),
                         ),
+                        const SizedBox(height: 20),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Rappels d’échéance'),
+                          subtitle: const Text(
+                            'Rappels locaux à J-30 et J-7 (indicatifs uniquement, '
+                            'livraison non garantie par le système).',
+                          ),
+                          value: remindersEnabled,
+                          onChanged: (enabled) async {
+                            ref
+                                .read(expiryRemindersEnabledProvider.notifier)
+                                .setEnabled(enabled);
+                            if (!enabled) {
+                              await ref
+                                  .read(expiryReminderServiceProvider)
+                                  .cancelAll();
+                            }
+                          },
+                        ),
                       ],
                     ),
                   ),
@@ -212,8 +280,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: () =>
-                      ref.read(authControllerProvider.notifier).signOut(),
+                  onPressed: _handleSignOut,
                   icon: const Icon(Icons.logout),
                   label: const Text('Se déconnecter'),
                 ),

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'claim_models.dart';
 import 'claims_repository.dart';
+import 'offline/offline_drafts_db.dart';
+import 'offline/offline_drafts_repository.dart';
 
 // Displays the paginated list of claims with status filter chips.
 class ClaimsListScreen extends ConsumerStatefulWidget {
@@ -108,6 +110,8 @@ class _ClaimsListScreenState extends ConsumerState<ClaimsListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final draftsAsync = ref.watch(offlineDraftsProvider);
+
     return Scaffold(
       appBar: AppBar(title: const Text('Sinistres')),
       floatingActionButton: FloatingActionButton.extended(
@@ -122,6 +126,93 @@ class _ClaimsListScreenState extends ConsumerState<ClaimsListScreen> {
       ),
       body: Column(
         children: [
+          draftsAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, __) => const SizedBox.shrink(),
+            data: (drafts) {
+              if (drafts.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                    child: Text(
+                      'Brouillons hors ligne (${drafts.length})',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  ...drafts.map(
+                    (draft) => Card(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      color: Colors.amber.shade50,
+                      child: ListTile(
+                        title: Text(
+                          draft.locationLabel?.isNotEmpty == true
+                              ? draft.locationLabel!
+                              : 'Brouillon sans lieu',
+                        ),
+                        subtitle: Text(
+                          '${draft.syncStatusLabel} • '
+                          '${draft.attachments.length} pièce(s)',
+                        ),
+                        trailing: Wrap(
+                          spacing: 4,
+                          children: [
+                            IconButton(
+                              tooltip: 'Reprendre / Modifier',
+                              onPressed: () => context.push(
+                                '/sinistres/nouveau?draftId=${draft.id}',
+                              ),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'Envoyer maintenant',
+                              onPressed: () async {
+                                try {
+                                  await ref
+                                      .read(offlineDraftsSyncProvider)
+                                      .sendDraftNow(draft);
+                                  if (mounted) {
+                                    _loadFirstPage();
+                                  }
+                                } catch (_) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Échec de l’envoi. Réessayez plus tard.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              icon: const Icon(Icons.cloud_upload_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'Supprimer',
+                              onPressed: () async {
+                                await ref
+                                    .read(offlineDraftsDbProvider)
+                                    .deleteDraft(draft.ownerId, draft.id);
+                                ref.invalidate(offlineDraftsProvider);
+                              },
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

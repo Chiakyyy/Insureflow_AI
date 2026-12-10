@@ -6,6 +6,7 @@ import 'policies_repository.dart';
 import 'policy_document_service.dart';
 import 'policy_models.dart';
 import 'policy_status_helper.dart';
+import '../notifications/services/expiry_reminder_service.dart';
 import '../scanner/screens/document_capture_screen.dart';
 import '../scanner/screens/ocr_verification_screen.dart';
 
@@ -154,6 +155,7 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
     }
 
     await ref.read(policiesRepositoryProvider).archivePolicy(policy.id);
+    await ref.read(expiryReminderServiceProvider).cancelForPolicy(policy.id);
     ref.invalidate(homePolicyAlertsProvider);
     if (mounted) {
       context.pop();

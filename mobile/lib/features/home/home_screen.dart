@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../auth/auth_controller.dart';
 import '../claims/claims_repository.dart';
+import '../notifications/notification_center_screen.dart';
 import '../policies/policies_repository.dart';
 import '../policies/policy_status_helper.dart';
 
@@ -15,11 +16,29 @@ class HomeScreen extends ConsumerWidget {
     final authState = ref.watch(authControllerProvider);
     final summaryAsync = ref.watch(homePolicyAlertsProvider);
     final claimsAsync = ref.watch(homeClaimsSummaryProvider);
+    final notificationsAsync = ref.watch(inAppNotificationsProvider);
+    final unreadCount = notificationsAsync.maybeWhen(
+      data: (items) => items.where((i) => !i.isRead).length,
+      orElse: () => 0,
+    );
     final displayName =
         authState.profile?.displayName ?? authState.session?.user.email ?? 'Assuré';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('InsureFlow AI')),
+      appBar: AppBar(
+        title: const Text('InsureFlow AI'),
+        actions: [
+          IconButton(
+            tooltip: 'Centre de notifications',
+            onPressed: () => context.push('/notifications'),
+            icon: Badge(
+              isLabelVisible: unreadCount > 0,
+              label: Text('$unreadCount'),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

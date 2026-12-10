@@ -1,14 +1,18 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../policies/policies_repository.dart';
 import '../../policies/policy_document_service.dart';
 import '../../policies/policy_models.dart';
 import '../../policies/policy_status_helper.dart';
 import '../claims_repository.dart';
+import '../offline/offline_drafts_db.dart';
+import '../offline/offline_drafts_repository.dart';
 
 // Holds a queued initial attachment before claim submission.
 class _QueuedClaimAttachment {
@@ -27,9 +31,14 @@ class _QueuedClaimAttachment {
 
 // Guides the policyholder through the six-step claim declaration flow.
 class ClaimWizardScreen extends ConsumerStatefulWidget {
-  const ClaimWizardScreen({super.key, this.initialPolicyId});
+  const ClaimWizardScreen({
+    super.key,
+    this.initialPolicyId,
+    this.initialDraftId,
+  });
 
   final String? initialPolicyId;
+  final String? initialDraftId;
 
   @override
   ConsumerState<ClaimWizardScreen> createState() => _ClaimWizardScreenState();
@@ -69,8 +78,9 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
   bool _confirmedAccuracy = false;
   bool _isSubmitting = false;
   String? _errorMessage;
-  late final String _idempotencyKey =
-      'clm_${DateTime.now().microsecondsSinceEpoch}';
+  late final String _draftId =
+      widget.initialDraftId ?? 'drf_${DateTime.now().microsecondsSinceEpoch}';
+  late String _idempotencyKey = 'clm_${DateTime.now().microsecondsSinceEpoch}';
   Map<String, dynamic>? _receipt;
 
   @override
@@ -91,16 +101,19 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     super.dispose();
   }
 
-  // Loads active policies for step one contract selection.
+  // Loads active policies and any existing local draft to resume.
   Future<void> _loadPolicies() async {
     try {
       final list = await ref
           .read(policiesRepositoryProvider)
           .fetchPoliciesPage(archived: false, page: 0, pageSize: 50);
+      if (widget.initialDraftId != null) {
+        await _restoreDraft(widget.initialDraftId!, list);
+      }
       if (mounted) {
         setState(() {
           _policies = list;
-          if (widget.initialPolicyId != null) {
+          if (_selectedPolicy == null && widget.initialPolicyId != null) {
             _selectedPolicy = list
                 .where((p) => p.id == widget.initialPolicyId)
                 .firstOrNull;
@@ -110,12 +123,145 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
         });
       }
     } catch (_) {
+      if (widget.initialDraftId != null) {
+        await _restoreDraft(widget.initialDraftId!, const []);
+      }
       if (mounted) {
         setState(() {
           _loadingPolicies = false;
           _errorMessage = 'Impossible de charger vos contrats.';
         });
       }
+    }
+  }
+
+  // Restores form fields and attachments from a saved local draft.
+  Future<void> _restoreDraft(String draftId, List<PolicyModel> policies) async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      return;
+    }
+    final draft = await ref
+        .read(offlineDraftsDbProvider)
+        .fetchDraftById(user.id, draftId);
+    if (draft == null || !mounted) {
+      return;
+    }
+
+    _idempotencyKey = draft.idempotencyKey;
+    _selectedPolicy = policies.where((p) => p.id == draft.policyId).firstOrNull;
+    if (draft.claimType != null) {
+      _claimType = draft.claimType!;
+    }
+    if (draft.incidentAt != null) {
+      _incidentAt = DateTime.tryParse(draft.incidentAt!) ?? _incidentAt;
+    }
+    _locationController.text = draft.locationLabel ?? '';
+    _latitude = draft.latitude;
+    _longitude = draft.longitude;
+    if (draft.driverType != null) {
+      _driverType = draft.driverType!;
+    }
+    _driverNameController.text = draft.driverName ?? '';
+    _vehicleDrivable = draft.vehicleDrivable;
+    _narrativeController.text = draft.initialNarrative ?? '';
+    _thirdPartyIdentified = draft.thirdPartyIdentified;
+    _thirdPartyNameController.text =
+        (draft.thirdPartyInfo?['name'] as String?) ?? '';
+    _thirdPartyPlateController.text =
+        (draft.thirdPartyInfo?['plate'] as String?) ?? '';
+    _thirdPartyInsurerController.text =
+        (draft.thirdPartyInfo?['insurer'] as String?) ?? '';
+    _witnessesController.text = draft.witnessesInfo ?? '';
+    if (draft.reportType != null) {
+      _reportType = draft.reportType!;
+    }
+
+    for (final att in draft.attachments) {
+      final file = File(att.localFilePath);
+      if (await file.exists()) {
+        _attachments.add(
+          _QueuedClaimAttachment(
+            attachmentType: att.attachmentType,
+            fileName: att.fileName,
+            bytes: await file.readAsBytes(),
+            mimeType: att.mimeType,
+          ),
+        );
+      }
+    }
+  }
+
+  // Saves the current wizard state and attachments as a private local draft.
+  Future<void> _saveLocalDraft() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      return;
+    }
+    final db = ref.read(offlineDraftsDbProvider);
+    final savedAttachments = <OfflineDraftAttachment>[];
+
+    for (var i = 0; i < _attachments.length; i++) {
+      final item = _attachments[i];
+      final localPath = await db.savePrivateAttachmentBytes(
+        ownerId: user.id,
+        draftId: _draftId,
+        fileName: item.fileName,
+        bytes: item.bytes,
+      );
+      savedAttachments.add(
+        OfflineDraftAttachment(
+          id: '${_draftId}_att_$i',
+          draftId: _draftId,
+          ownerId: user.id,
+          attachmentType: item.attachmentType,
+          localFilePath: localPath,
+          fileName: item.fileName,
+          mimeType: item.mimeType,
+          fileSizeBytes: item.bytes.length,
+        ),
+      );
+    }
+
+    final draft = OfflineClaimDraft(
+      id: _draftId,
+      ownerId: user.id,
+      idempotencyKey: _idempotencyKey,
+      policyId: _selectedPolicy?.id,
+      vehicleId: _selectedPolicy?.vehicleId,
+      claimType: _claimType,
+      incidentAt: _incidentAt.toUtc().toIso8601String(),
+      locationLabel: _locationController.text.trim(),
+      latitude: _latitude,
+      longitude: _longitude,
+      driverType: _driverType,
+      driverName: _driverType == 'autre'
+          ? _driverNameController.text.trim()
+          : null,
+      vehicleDrivable: _vehicleDrivable,
+      initialNarrative: _narrativeController.text.trim(),
+      thirdPartyIdentified: _thirdPartyIdentified,
+      thirdPartyInfo: _thirdPartyIdentified
+          ? {
+              'name': _thirdPartyNameController.text.trim(),
+              'plate': _thirdPartyPlateController.text.trim(),
+              'insurer': _thirdPartyInsurerController.text.trim(),
+            }
+          : null,
+      witnessesInfo: _witnessesController.text.trim().isEmpty
+          ? null
+          : _witnessesController.text.trim(),
+      reportType: _reportType,
+      syncStatus: 'non_envoye',
+      updatedAt: DateTime.now().toUtc(),
+    );
+
+    await db.saveDraft(draft: draft, attachments: savedAttachments);
+    ref.invalidate(offlineDraftsProvider);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Brouillon local enregistré.')),
+      );
     }
   }
 
@@ -515,7 +661,17 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text('Déclarer un sinistre (${_step + 1}/6)')),
+      appBar: AppBar(
+        title: Text('Déclarer un sinistre (${_step + 1}/6)'),
+        actions: [
+          // Saves current wizard progress as a private local draft.
+          TextButton.icon(
+            onPressed: _isSubmitting ? null : _saveLocalDraft,
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Brouillon'),
+          ),
+        ],
+      ),
       body: _loadingPolicies
           ? const Center(child: CircularProgressIndicator())
           : _policies.isEmpty
@@ -764,9 +920,9 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
                     setState(() {
                       _latitude = null;
                       _longitude = null;
-                      if (_locationController.text
-                          .trim()
-                          .startsWith('Position GPS (')) {
+                      if (_locationController.text.trim().startsWith(
+                        'Position GPS (',
+                      )) {
                         _locationController.clear();
                       }
                     });

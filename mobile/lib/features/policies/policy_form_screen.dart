@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'policies_repository.dart';
 import 'policy_document_service.dart';
+import '../notifications/services/expiry_reminder_service.dart';
 import '../scanner/screens/document_capture_screen.dart';
 import '../scanner/screens/ocr_verification_screen.dart';
 import '../scanner/services/scanner_image_service.dart';
@@ -314,6 +315,12 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
               vehicleId: vehicleId,
               documentType: pending.documentType,
             );
+      }
+
+      if (ref.read(expiryRemindersEnabledProvider)) {
+        await ref
+            .read(expiryReminderServiceProvider)
+            .scheduleForPolicy(savedPolicy);
       }
 
       _pendingDocuments.clear();

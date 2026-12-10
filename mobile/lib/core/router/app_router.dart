@@ -11,6 +11,7 @@ import '../../features/claims/claim_detail_screen.dart';
 import '../../features/claims/claims_list_screen.dart';
 import '../../features/claims/wizard/claim_wizard_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/notifications/notification_center_screen.dart';
 import '../../features/policies/contracts_list_screen.dart';
 import '../../features/policies/policy_detail_screen.dart';
 import '../../features/policies/policy_form_screen.dart';
@@ -63,6 +64,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/staff-blocked',
         builder: (context, state) => const StaffBlockedScreen(),
       ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationCenterScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return _MainShellScaffold(navigationShell: navigationShell);
@@ -114,6 +119,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     path: 'nouveau',
                     builder: (context, state) => ClaimWizardScreen(
                       initialPolicyId: state.uri.queryParameters['policyId'],
+                      initialDraftId: state.uri.queryParameters['draftId'],
                     ),
                   ),
                   GoRoute(

@@ -177,3 +177,30 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Pourquoi calculer la distance Haversine côté client plutôt que d'appeler une API Directions pour chaque partenaire ?**  
 **R :** Calculer des itinéraires routiers pour 15 partenaires à chaque mouvement de carte coûterait cher et ralentirait l'interface. Haversine classe instantanément les partenaires sur l'appareil, puis `url_launcher` ouvre l'itinéraire réel uniquement pour le partenaire choisi.
+
+---
+
+## Phase P6 — Brouillons hors ligne, confidentialité multi-comptes et notifications locales
+
+### 1. Justifications des bibliothèques et du stockage
+
+- **`sqflite` + `path_provider` (`getApplicationSupportDirectory()`) :** Stocke les brouillons de sinistres et leurs pièces jointes dans un répertoire privé de l'application (`offline_drafts/{owner_id}/{draft_id}/`), sans exposer de fichiers sensibles dans les dossiers publics.
+- **`flutter_local_notifications` + `timezone` :** Planifie les rappels d'échéance à J-30 et J-7 à 09h00 heure locale (`Africa/Casablanca`) sans infrastructure push serveur (FCM/APNs).
+
+### 2. Synchronisation idempotente hors-ligne vers en-ligne
+
+- Chaque brouillon conserve une `idempotency_key` unique générée dès sa création. Lors de l'envoi explicite (`Envoyer maintenant`), le client uploade les fichiers locaux puis appelle `submit-claim` avec cette clé.
+- Le brouillon et ses fichiers temporaires ne sont supprimés qu'après réception d'une référence serveur valide (`SIN-2026-XXXXXX`).
+
+### 3. Hygiène multi-comptes sur appareil partagé
+
+- Toutes les requêtes SQLite filtrent strictement par `WHERE owner_id = ?`.
+- À la déconnexion (`Profil`), si des brouillons non transmis existent, un dialogue avertit l'assuré et lui propose de les conserver (isolés pour son compte) ou de les purger.
+
+### 4. Banque de Q&A d'entretien (Phase P6)
+
+**Q : Pourquoi limiter le hors-ligne aux brouillons de sinistres plutôt que de répliquer toute la base Supabase ?**  
+**R :** Répliquer toutes les tables crée des conflits de synchronisation complexes et augmente la surface d'exposition des données sur l'appareil. Cibler uniquement les brouillons en cours répond au besoin terrain (zone blanche après accident) avec une complexité maîtrisée.
+
+**Q : Comment gérer les permissions de notification sur Android 13+ ?**  
+**R :** `requestNotificationsPermission()` est appelée poliment lors de la planification ; en cas de refus, l'application n'est jamais bloquée et l'échéance reste visible dans le tableau de bord et le centre de notifications in-app.
