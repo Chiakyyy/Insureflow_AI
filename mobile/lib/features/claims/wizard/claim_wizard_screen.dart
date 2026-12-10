@@ -56,6 +56,8 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
   DateTime _incidentAt = DateTime.now().subtract(const Duration(minutes: 1));
   double? _latitude;
   double? _longitude;
+  bool _isLocating = false;
+  String? _gpsFeedback;
   String _driverType = 'assure';
   bool _vehicleDrivable = true;
   bool _thirdPartyIdentified = false;
@@ -92,11 +94,9 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
   // Loads active policies for step one contract selection.
   Future<void> _loadPolicies() async {
     try {
-      final list = await ref.read(policiesRepositoryProvider).fetchPoliciesPage(
-            archived: false,
-            page: 0,
-            pageSize: 50,
-          );
+      final list = await ref
+          .read(policiesRepositoryProvider)
+          .fetchPoliciesPage(archived: false, page: 0, pageSize: 50);
       if (mounted) {
         setState(() {
           _policies = list;
@@ -119,31 +119,158 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     }
   }
 
-  // Requests foreground gps coordinates on explicit user tap.
+  // Requests foreground gps coordinates with explicit user feedback.
   Future<void> _attachGps() async {
+    setState(() {
+      _isLocating = true;
+      _gpsFeedback = null;
+    });
+
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
       if (!enabled) {
+        if (mounted) {
+          setState(() {
+            _gpsFeedback =
+                'La localisation GPS est désactivée sur votre téléphone. '
+                'Activez-la ou saisissez l’adresse manuellement.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'La localisation GPS est désactivée sur votre téléphone.',
+              ),
+              action: SnackBarAction(
+                label: 'Activer',
+                onPressed: Geolocator.openLocationSettings,
+              ),
+            ),
+          );
+        }
         return;
       }
+
       var perm = await Geolocator.checkPermission();
       if (perm == LocationPermission.denied) {
         perm = await Geolocator.requestPermission();
       }
-      if (perm == LocationPermission.denied ||
-          perm == LocationPermission.deniedForever) {
+      if (perm == LocationPermission.denied) {
+        if (mounted) {
+          setState(() {
+            _gpsFeedback =
+                'Autorisation de localisation refusée. '
+                'Vous pouvez réessayer ou saisir le lieu manuellement.';
+          });
+        }
         return;
       }
-      final pos = await Geolocator.getCurrentPosition();
+      if (perm == LocationPermission.deniedForever) {
+        if (mounted) {
+          setState(() {
+            _gpsFeedback =
+                'Permission de localisation bloquée dans les paramètres. '
+                'Saisissez le lieu manuellement ou ouvrez les réglages.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Permission de localisation bloquée dans les paramètres.',
+              ),
+              action: SnackBarAction(
+                label: 'Paramètres',
+                onPressed: Geolocator.openAppSettings,
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
       if (mounted) {
         setState(() {
           _latitude = pos.latitude;
           _longitude = pos.longitude;
+          _gpsFeedback = null;
+          // Auto-fills location label when empty or holding an older gps tag.
+          final currentText = _locationController.text.trim();
+          if (currentText.isEmpty || currentText.startsWith('Position GPS (')) {
+            _locationController.text =
+                'Position GPS (${pos.latitude.toStringAsFixed(5)}, '
+                '${pos.longitude.toStringAsFixed(5)})';
+          }
         });
       }
     } catch (_) {
-      // Ignores gps errors so manual location entry remains unblocked.
+      if (mounted) {
+        setState(() {
+          _gpsFeedback =
+              'Impossible d’obtenir la position GPS. '
+              'Saisissez le lieu manuellement.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLocating = false;
+        });
+      }
     }
+  }
+
+  // Opens date and time pickers sequentially and validates against now.
+  Future<void> _pickIncidentDateTime() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _incidentAt,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+    );
+    if (date == null || !mounted) {
+      return;
+    }
+
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_incidentAt),
+    );
+    if (!mounted) {
+      return;
+    }
+
+    final combined = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time?.hour ?? _incidentAt.hour,
+      time?.minute ?? _incidentAt.minute,
+    );
+
+    if (combined.isAfter(DateTime.now())) {
+      setState(() {
+        _errorMessage =
+            'La date et l’heure du sinistre ne peuvent pas être dans le futur.';
+      });
+      return;
+    }
+
+    setState(() {
+      _errorMessage = null;
+      _incidentAt = combined;
+    });
+  }
+
+  // Formats a timestamp as dd/mm/yyyy à hh:mm.
+  String _formatDateTime(DateTime dt) {
+    final d = dt.day.toString().padLeft(2, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final h = dt.hour.toString().padLeft(2, '0');
+    final min = dt.minute.toString().padLeft(2, '0');
+    return '$d/$m/${dt.year} à $h:$min';
   }
 
   // Picks a photo from camera or gallery and queues it up to five files.
@@ -162,8 +289,7 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
       });
       return;
     }
-    final mime =
-        PolicyDocumentService.detectMimeType(bytes) ?? 'image/jpeg';
+    final mime = PolicyDocumentService.detectMimeType(bytes) ?? 'image/jpeg';
     setState(() {
       _errorMessage = null;
       _attachments.add(
@@ -183,8 +309,9 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
       return;
     }
     try {
-      final file =
-          await ref.read(policyDocumentServiceProvider).pickAndValidateFile();
+      final file = await ref
+          .read(policyDocumentServiceProvider)
+          .pickAndValidateFile();
       if (file == null || !mounted) {
         return;
       }
@@ -327,8 +454,7 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
       }
       if (_incidentAt.isAfter(DateTime.now())) {
         setState(() {
-          _errorMessage =
-              'La date du sinistre ne peut pas être dans le futur.';
+          _errorMessage = 'La date du sinistre ne peut pas être dans le futur.';
         });
         return;
       }
@@ -364,8 +490,11 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.check_circle_outline,
-                    size: 64, color: Colors.green),
+                const Icon(
+                  Icons.check_circle_outline,
+                  size: 64,
+                  color: Colors.green,
+                ),
                 const SizedBox(height: 16),
                 Text(
                   'Référence : ${_receipt!['reference']}',
@@ -386,92 +515,90 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Déclarer un sinistre (${_step + 1}/6)'),
-      ),
+      appBar: AppBar(title: Text('Déclarer un sinistre (${_step + 1}/6)')),
       body: _loadingPolicies
           ? const Center(child: CircularProgressIndicator())
           : _policies.isEmpty
-              ? Center(
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Aucun contrat actif. Ajoutez d’abord un véhicule et un contrat.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () => context.push('/contrats/nouveau'),
+                      child: const Text('Ajouter un contrat'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Column(
+              children: [
+                LinearProgressIndicator(value: (_step + 1) / 6),
+                if (_errorMessage != null)
+                  Container(
+                    width: double.infinity,
+                    color: Colors.red.shade50,
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      _errorMessage!,
+                      style: TextStyle(color: Colors.red.shade900),
+                    ),
+                  ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: _buildStepBody(),
+                  ),
+                ),
+                SafeArea(
+                  top: false,
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
                       children: [
-                        const Text(
-                          'Aucun contrat actif. Ajoutez d’abord un véhicule et un contrat.',
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: () => context.push('/contrats/nouveau'),
-                          child: const Text('Ajouter un contrat'),
+                        if (_step > 0)
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _isSubmitting
+                                  ? null
+                                  : () => setState(() => _step -= 1),
+                              child: const Text('Précédent'),
+                            ),
+                          ),
+                        if (_step > 0) const SizedBox(width: 12),
+                        Expanded(
+                          child: _step < 5
+                              ? FilledButton(
+                                  onPressed: _isSafetyBlockedType
+                                      ? null
+                                      : _nextStep,
+                                  child: const Text('Suivant'),
+                                )
+                              : FilledButton(
+                                  onPressed:
+                                      (_confirmedAccuracy && !_isSubmitting)
+                                      ? _submit
+                                      : null,
+                                  child: Text(
+                                    _isSubmitting
+                                        ? 'Envoi en cours...'
+                                        : 'Transmettre la déclaration',
+                                  ),
+                                ),
                         ),
                       ],
                     ),
                   ),
-                )
-              : Column(
-                  children: [
-                    LinearProgressIndicator(value: (_step + 1) / 6),
-                    if (_errorMessage != null)
-                      Container(
-                        width: double.infinity,
-                        color: Colors.red.shade50,
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          _errorMessage!,
-                          style: TextStyle(color: Colors.red.shade900),
-                        ),
-                      ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(16),
-                        child: _buildStepBody(),
-                      ),
-                    ),
-                    SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Row(
-                          children: [
-                            if (_step > 0)
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: _isSubmitting
-                                      ? null
-                                      : () => setState(() => _step -= 1),
-                                  child: const Text('Précédent'),
-                                ),
-                              ),
-                            if (_step > 0) const SizedBox(width: 12),
-                            Expanded(
-                              child: _step < 5
-                                  ? FilledButton(
-                                      onPressed: _isSafetyBlockedType
-                                          ? null
-                                          : _nextStep,
-                                      child: const Text('Suivant'),
-                                    )
-                                  : FilledButton(
-                                      onPressed:
-                                          (_confirmedAccuracy && !_isSubmitting)
-                                              ? _submit
-                                              : null,
-                                      child: Text(
-                                        _isSubmitting
-                                            ? 'Envoi en cours...'
-                                            : 'Transmettre la déclaration',
-                                      ),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
+              ],
+            ),
     );
   }
 
@@ -520,8 +647,9 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
               .toList(),
           onChanged: (value) {
             setState(() {
-              _selectedPolicy =
-                  _policies.firstWhere((item) => item.id == value);
+              _selectedPolicy = _policies.firstWhere(
+                (item) => item.id == value,
+              );
             });
           },
         ),
@@ -595,28 +723,11 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
             ),
           ),
         ] else ...[
-          OutlinedButton(
-            onPressed: () async {
-              final date = await showDatePicker(
-                context: context,
-                initialDate: _incidentAt,
-                firstDate: DateTime(2000),
-                lastDate: DateTime.now(),
-              );
-              if (date != null && mounted) {
-                setState(() {
-                  _incidentAt = DateTime(
-                    date.year,
-                    date.month,
-                    date.day,
-                    _incidentAt.hour,
-                    _incidentAt.minute,
-                  );
-                });
-              }
-            },
-            child: Text(
-              'Date du sinistre : ${_incidentAt.toIso8601String().split('T').first}',
+          OutlinedButton.icon(
+            onPressed: _pickIncidentDateTime,
+            icon: const Icon(Icons.calendar_today_outlined),
+            label: Text(
+              'Date et heure du sinistre : ${_formatDateTime(_incidentAt)}',
             ),
           ),
           const SizedBox(height: 12),
@@ -628,16 +739,54 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
             ),
           ),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _attachGps,
-            icon: const Icon(Icons.location_on_outlined),
-            label: Text(
-              _latitude == null
-                  ? 'Joindre ma position GPS actuelle'
-                  : 'Position jointe : ${_latitude!.toStringAsFixed(4)}, '
-                      '${_longitude!.toStringAsFixed(4)}',
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isLocating ? null : _attachGps,
+                  icon: const Icon(Icons.location_on_outlined),
+                  label: Text(
+                    _isLocating
+                        ? 'Recherche de la position...'
+                        : _latitude == null
+                        ? 'Joindre ma position GPS actuelle'
+                        : 'Position jointe : ${_latitude!.toStringAsFixed(4)}, '
+                              '${_longitude!.toStringAsFixed(4)}',
+                  ),
+                ),
+              ),
+              if (_latitude != null && _longitude != null) ...[
+                const SizedBox(width: 8),
+                // Clears attached gps coordinates and placeholder label.
+                IconButton(
+                  tooltip: 'Retirer la position GPS',
+                  onPressed: () {
+                    setState(() {
+                      _latitude = null;
+                      _longitude = null;
+                      if (_locationController.text
+                          .trim()
+                          .startsWith('Position GPS (')) {
+                        _locationController.clear();
+                      }
+                    });
+                  },
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ],
           ),
+          if (_gpsFeedback != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(_gpsFeedback!, style: const TextStyle(fontSize: 13)),
+            ),
+          ],
           const SizedBox(height: 12),
           SegmentedButton<String>(
             segments: const [
@@ -848,7 +997,8 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     final startDay = policy.startDate.toIso8601String().split('T').first;
     final endDay = policy.endDate.toIso8601String().split('T').first;
     final outOfDates =
-        incidentDay.compareTo(startDay) < 0 || incidentDay.compareTo(endDay) > 0;
+        incidentDay.compareTo(startDay) < 0 ||
+        incidentDay.compareTo(endDay) > 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

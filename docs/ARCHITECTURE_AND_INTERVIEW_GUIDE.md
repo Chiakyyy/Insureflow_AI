@@ -150,3 +150,30 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 - L'Edge Function `submit-claim` retourne des codes explicites (`ROLE_NOT_ASSURE`, `OWNERSHIP_MISMATCH`, `INVALID_ATTACHMENT_PATH`) journalisés via `console.warn` sans aucune donnée personnelle (ni récit, ni nom, ni jeton).
 - Le client Flutter intercepte `FunctionException` et affiche le message français exact renvoyé par le serveur, accélérant le diagnostic sans exposer de traces internes.
+
+---
+
+## Phase P5 — Assistance géospatiale, conformité OpenStreetMap et routage sans clé
+
+### 1. Justifications des bibliothèques et des coûts
+
+- **`flutter_map` + `latlong2` + OpenStreetMap :** Évite toute clé API payante ou facturation Google Maps SDK, tout en respectant la politique d'utilisation OSM (`userAgentPackageName: 'com.insureflow.ai.mobile'`, attribution visible `© OpenStreetMap contributors`, aucun téléchargement massif de tuiles).
+- **Routage externe via `url_launcher` :** Délègue le guidage virage par virage à l'application Maps du téléphone (`https://www.google.com/maps/dir/?api=1&destination=...`), sans API Directions payante.
+
+### 2. Formule de Haversine vs routage routier
+
+- `calculateHaversineKm(from, to)` calcule la distance sphérique à vol d'oiseau en pur Dart pour trier les partenaires les plus proches sans extension géospatiale serveur.
+- Par honnêteté produit, chaque distance est explicitement libellée **« à vol d'oiseau »** sans jamais inventer de temps de trajet ni de distance routière.
+
+### 3. Résilience permissions et réseau
+
+- La permission GPS au premier plan est demandée uniquement à l'ouverture de l'onglet Assistance ou au clic sur `Ma position GPS`. En cas de refus ou de GPS désactivé, l'utilisateur bascule automatiquement sur un sélecteur de ville (`Casablanca`, `Rabat`, etc.) ou un appui direct sur la carte.
+- Le référentiel `assistance_partners` est mis en cache 5 minutes en mémoire avec repli hors ligne sur la dernière liste chargée.
+
+### 4. Banque de Q&A d'entretien (Phase P5)
+
+**Q : Comment respecter la politique d'utilisation des tuiles OpenStreetMap dans une app mobile ?**  
+**R :** En configurant un `userAgentPackageName` identifiant l'application, en affichant l'attribution `OpenStreetMap contributors` sur la carte, et en ne pré-téléchargeant jamais de tuiles en masse.
+
+**Q : Pourquoi calculer la distance Haversine côté client plutôt que d'appeler une API Directions pour chaque partenaire ?**  
+**R :** Calculer des itinéraires routiers pour 15 partenaires à chaque mouvement de carte coûterait cher et ralentirait l'interface. Haversine classe instantanément les partenaires sur l'appareil, puis `url_launcher` ouvre l'itinéraire réel uniquement pour le partenaire choisi.
