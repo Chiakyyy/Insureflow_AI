@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -94,11 +95,31 @@ class ClaimsRepository {
 
   // Calls the submit-claim edge function with an idempotency key.
   Future<Map<String, dynamic>> submitClaim(Map<String, dynamic> payload) async {
-    final response = await _client.functions.invoke(
-      'submit-claim',
-      body: payload,
-    );
-    return Map<String, dynamic>.from(response.data as Map);
+    try {
+      final response = await _client.functions.invoke(
+        'submit-claim',
+        body: payload,
+      );
+      return Map<String, dynamic>.from(response.data as Map);
+    } on FunctionException catch (error) {
+      final details = error.details;
+      if (details is Map && details['error'] != null) {
+        throw StateError(details['error'].toString());
+      }
+      if (details is String && details.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(details);
+          if (parsed is Map && parsed['error'] != null) {
+            throw StateError(parsed['error'].toString());
+          }
+        } catch (inner) {
+          if (inner is StateError) {
+            rethrow;
+          }
+        }
+      }
+      throw StateError(error.reasonPhrase ?? 'Erreur serveur (${error.status}).');
+    }
   }
 
   // Calls the add-claim-complement edge function for post-submission files.

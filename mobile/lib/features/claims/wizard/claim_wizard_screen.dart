@@ -292,11 +292,14 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
           _receipt = result;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
+        final detail = error is StateError
+            ? '${error.message} '
+            : 'Erreur lors de l’envoi. ';
         setState(() {
           _errorMessage =
-              'Erreur lors de l’envoi. Vous pouvez réessayer sans risque de doublon.';
+              '${detail}Vous pouvez réessayer sans risque de doublon.';
         });
       }
     } finally {

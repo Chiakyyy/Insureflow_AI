@@ -145,3 +145,8 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Comment éviter les « lost updates » quand deux gestionnaires ouvrent le même dossier ?**  
 **R :** Par contrôle de concurrence optimiste : `transition-claim-status` vérifie `expected_status` dans la clause `WHERE` et retourne HTTP `409 Conflict` si 0 ligne est mise à jour.
+
+### 5. Codes d'erreur structurés (`403`) et diagnostic rapide
+
+- L'Edge Function `submit-claim` retourne des codes explicites (`ROLE_NOT_ASSURE`, `OWNERSHIP_MISMATCH`, `INVALID_ATTACHMENT_PATH`) journalisés via `console.warn` sans aucune donnée personnelle (ni récit, ni nom, ni jeton).
+- Le client Flutter intercepte `FunctionException` et affiche le message français exact renvoyé par le serveur, accélérant le diagnostic sans exposer de traces internes.

@@ -31,8 +31,15 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (profile?.role !== "assure") {
+      console.warn(
+        JSON.stringify({ request_id: requestId, code: "ROLE_NOT_ASSURE" }),
+      );
       return jsonResponse(
-        { error: "Seuls les assurés peuvent soumettre un sinistre." },
+        {
+          error:
+            "Accès refusé : seul un compte assuré peut déclarer un sinistre.",
+          code: "ROLE_NOT_ASSURE",
+        },
         403,
       );
     }
@@ -97,8 +104,15 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (!policy || policy.vehicle_id !== vehicleId) {
+      console.warn(
+        JSON.stringify({ request_id: requestId, code: "OWNERSHIP_MISMATCH" }),
+      );
       return jsonResponse(
-        { error: "Contrat ou véhicule introuvable pour cet assuré." },
+        {
+          error:
+            "Accès refusé : ce contrat ou ce véhicule n'appartient pas à votre compte.",
+          code: "OWNERSHIP_MISMATCH",
+        },
         403,
       );
     }
@@ -151,7 +165,19 @@ Deno.serve(async (req) => {
     for (const item of attachments) {
       const filePath = String(item.file_path ?? "");
       if (!filePath.startsWith(`${user.id}/`)) {
-        return jsonResponse({ error: "Chemin de fichier non autorisé." }, 403);
+        console.warn(
+          JSON.stringify({
+            request_id: requestId,
+            code: "INVALID_ATTACHMENT_PATH",
+          }),
+        );
+        return jsonResponse(
+          {
+            error: "Accès refusé : chemin de pièce jointe invalide.",
+            code: "INVALID_ATTACHMENT_PATH",
+          },
+          403,
+        );
       }
 
       await adminClient.from("claim_attachments").insert({
