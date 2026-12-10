@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../auth/auth_controller.dart';
+import '../claims/claims_repository.dart';
 import '../policies/policies_repository.dart';
 import '../policies/policy_status_helper.dart';
 
@@ -13,6 +14,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authControllerProvider);
     final summaryAsync = ref.watch(homePolicyAlertsProvider);
+    final claimsAsync = ref.watch(homeClaimsSummaryProvider);
     final displayName =
         authState.profile?.displayName ?? authState.session?.user.email ?? 'Assuré';
 
@@ -115,14 +117,38 @@ class HomeScreen extends ConsumerWidget {
             label: const Text('Ajouter un contrat'),
           ),
           const SizedBox(height: 8),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.assignment_outlined),
-              title: const Text('Mes sinistres'),
-              subtitle: const Text('Déclarer et suivre un sinistre (Phase P4)'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.go('/sinistres'),
-            ),
+          FilledButton.icon(
+            onPressed: () => context.push('/sinistres/nouveau'),
+            icon: const Icon(Icons.assignment_late_outlined),
+            label: const Text('Déclarer un sinistre'),
+          ),
+          const SizedBox(height: 8),
+          claimsAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, __) => const SizedBox.shrink(),
+            data: (claims) {
+              if (claims.isEmpty) {
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.assignment_outlined),
+                    title: const Text('Mes sinistres'),
+                    subtitle: const Text('Aucun sinistre actif'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.go('/sinistres'),
+                  ),
+                );
+              }
+              final latest = claims.first;
+              return Card(
+                child: ListTile(
+                  leading: const Icon(Icons.assignment_outlined),
+                  title: Text('Sinistres actifs : ${claims.length}'),
+                  subtitle: Text('${latest.reference} • ${latest.statusLabel}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/sinistres/${latest.id}'),
+                ),
+              );
+            },
           ),
         ],
       ),

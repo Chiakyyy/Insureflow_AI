@@ -6,9 +6,11 @@ import '../../features/auth/forgot_password_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
 import '../../features/auth/staff_blocked_screen.dart';
+import '../../features/claims/claim_detail_screen.dart';
+import '../../features/claims/claims_list_screen.dart';
+import '../../features/claims/wizard/claim_wizard_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/placeholders/assistance_screen.dart';
-import '../../features/placeholders/claims_screen.dart';
 import '../../features/policies/contracts_list_screen.dart';
 import '../../features/policies/policy_detail_screen.dart';
 import '../../features/policies/policy_form_screen.dart';
@@ -106,7 +108,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/sinistres',
-                builder: (context, state) => const ClaimsScreen(),
+                builder: (context, state) => const ClaimsListScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'nouveau',
+                    builder: (context, state) => ClaimWizardScreen(
+                      initialPolicyId: state.uri.queryParameters['policyId'],
+                    ),
+                  ),
+                  GoRoute(
+                    path: ':id',
+                    builder: (context, state) => ClaimDetailScreen(
+                      claimId: state.pathParameters['id']!,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

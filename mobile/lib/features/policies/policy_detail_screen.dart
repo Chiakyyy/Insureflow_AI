@@ -367,15 +367,8 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
               ],
               const SizedBox(height: 20),
               FilledButton.icon(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'La déclaration de sinistre guidée sera activée en Phase P4.',
-                      ),
-                    ),
-                  );
-                },
+                onPressed: () =>
+                    context.push('/sinistres/nouveau?policyId=${policy.id}'),
                 icon: const Icon(Icons.assignment_late_outlined),
                 label: const Text('Déclarer un sinistre'),
               ),

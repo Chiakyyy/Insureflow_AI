@@ -118,3 +118,30 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Comment gérer un refus de permission caméra sans bloquer l'assuré ?**  
 **R :** La permission n'est demandée qu'au clic sur `Ouvrir la caméra`. En cas de refus, l'écran propose immédiatement `Importer depuis la galerie` ou `Saisir manuellement`.
+
+---
+
+## Phase P4 — Soumission idempotente, machine à états serveur et concurrence optimiste
+
+### 1. Clés d'idempotence (`UNIQUE (owner_id, idempotency_key)`)
+
+- Sur réseau mobile instable, un double-clic ou une reprise réseau peut renvoyer la même requête `POST` vers `submit-claim`.
+- Le client génère une `idempotency_key` stable par tentative et la contrainte `UNIQUE (owner_id, idempotency_key)` garantit qu'un seul dossier `SIN-2026-XXXXXX` est créé ; tout renvoi retourne HTTP `200` avec le dossier existant.
+
+### 2. Machine à états serveur et concurrence optimiste (`transition-claim-status`)
+
+- Un trigger `BEFORE UPDATE` (`guard_claim_immutability`) interdit toute modification directe de `status` ou `version` via PostgREST.
+- Les transitions passent exclusivement par l'Edge Function `transition-claim-status`, qui valide le graphe d'états autorisé (`422` sinon) et exécute une mise à jour atomique conditionnée par `WHERE id = claim_id AND status = expected_status` avec incrément de `version`. En cas de modification concurrente, l'API retourne HTTP `409 Conflict`.
+
+### 3. Auditabilité, immuabilité et cloisonnement des notes internes
+
+- Le récit initial (`initial_narrative`), la référence (`reference`) et l'historique (`claim_status_history`) sont verrouillés contre toute modification ou suppression silencieuse.
+- Les ajouts post-soumission passent par `add-claim-complement` (pièces horodatées), et `claim_internal_notes` n'a aucune politique RLS pour les assurés.
+
+### 4. Banque de Q&A d'entretien (Phase P4)
+
+**Q : Comment éviter les doublons de sinistres lors d'une coupure réseau ?**  
+**R :** Grâce à une `idempotency_key` générée côté client avant l'envoi, couplée à un index unique `(owner_id, idempotency_key)` en base et à une vérification préalable dans `submit-claim`.
+
+**Q : Comment éviter les « lost updates » quand deux gestionnaires ouvrent le même dossier ?**  
+**R :** Par contrôle de concurrence optimiste : `transition-claim-status` vérifie `expected_status` dans la clause `WHERE` et retourne HTTP `409 Conflict` si 0 ligne est mise à jour.

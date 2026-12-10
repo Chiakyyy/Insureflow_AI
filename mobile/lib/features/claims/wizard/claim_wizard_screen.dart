@@ -1,0 +1,895 @@
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../policies/policies_repository.dart';
+import '../../policies/policy_document_service.dart';
+import '../../policies/policy_models.dart';
+import '../../policies/policy_status_helper.dart';
+import '../claims_repository.dart';
+
+// Holds a queued initial attachment before claim submission.
+class _QueuedClaimAttachment {
+  const _QueuedClaimAttachment({
+    required this.attachmentType,
+    required this.fileName,
+    required this.bytes,
+    required this.mimeType,
+  });
+
+  final String attachmentType;
+  final String fileName;
+  final Uint8List bytes;
+  final String mimeType;
+}
+
+// Guides the policyholder through the six-step claim declaration flow.
+class ClaimWizardScreen extends ConsumerStatefulWidget {
+  const ClaimWizardScreen({super.key, this.initialPolicyId});
+
+  final String? initialPolicyId;
+
+  @override
+  ConsumerState<ClaimWizardScreen> createState() => _ClaimWizardScreenState();
+}
+
+class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
+  final _picker = ImagePicker();
+  final _locationController = TextEditingController();
+  final _driverNameController = TextEditingController();
+  final _narrativeController = TextEditingController();
+  final _thirdPartyNameController = TextEditingController();
+  final _thirdPartyPlateController = TextEditingController();
+  final _thirdPartyInsurerController = TextEditingController();
+  final _witnessesController = TextEditingController();
+
+  int _step = 0;
+  List<PolicyModel> _policies = [];
+  bool _loadingPolicies = true;
+  PolicyModel? _selectedPolicy;
+
+  String _claimType = 'materiel';
+  bool _isSafetyBlockedType = false;
+  DateTime _incidentAt = DateTime.now();
+  double? _latitude;
+  double? _longitude;
+  String _driverType = 'assure';
+  bool _vehicleDrivable = true;
+  bool _thirdPartyIdentified = false;
+  String _reportType = 'aucun';
+
+  final List<_QueuedClaimAttachment> _attachments = [];
+  String _selectedAttachmentType = 'photo_dommage';
+
+  bool _confirmedAccuracy = false;
+  bool _isSubmitting = false;
+  String? _errorMessage;
+  late final String _idempotencyKey =
+      'clm_${DateTime.now().microsecondsSinceEpoch}';
+  Map<String, dynamic>? _receipt;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPolicies();
+  }
+
+  @override
+  void dispose() {
+    _locationController.dispose();
+    _driverNameController.dispose();
+    _narrativeController.dispose();
+    _thirdPartyNameController.dispose();
+    _thirdPartyPlateController.dispose();
+    _thirdPartyInsurerController.dispose();
+    _witnessesController.dispose();
+    super.dispose();
+  }
+
+  // Loads active policies for step one contract selection.
+  Future<void> _loadPolicies() async {
+    try {
+      final list = await ref.read(policiesRepositoryProvider).fetchPoliciesPage(
+            archived: false,
+            page: 0,
+            pageSize: 50,
+          );
+      if (mounted) {
+        setState(() {
+          _policies = list;
+          if (widget.initialPolicyId != null) {
+            _selectedPolicy = list
+                .where((p) => p.id == widget.initialPolicyId)
+                .firstOrNull;
+          }
+          _selectedPolicy ??= list.firstOrNull;
+          _loadingPolicies = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loadingPolicies = false;
+          _errorMessage = 'Impossible de charger vos contrats.';
+        });
+      }
+    }
+  }
+
+  // Requests foreground gps coordinates on explicit user tap.
+  Future<void> _attachGps() async {
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) {
+        return;
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition();
+      if (mounted) {
+        setState(() {
+          _latitude = pos.latitude;
+          _longitude = pos.longitude;
+        });
+      }
+    } catch (_) {
+      // Ignores gps errors so manual location entry remains unblocked.
+    }
+  }
+
+  // Picks a photo from camera or gallery and queues it up to five files.
+  Future<void> _pickImage(ImageSource source) async {
+    if (_attachments.length >= 5) {
+      return;
+    }
+    final picked = await _picker.pickImage(source: source);
+    if (picked == null || !mounted) {
+      return;
+    }
+    final bytes = await picked.readAsBytes();
+    if (bytes.length > PolicyDocumentService.maxFileSizeBytes) {
+      setState(() {
+        _errorMessage = 'Le fichier dépasse la limite de 5 Mo.';
+      });
+      return;
+    }
+    final mime =
+        PolicyDocumentService.detectMimeType(bytes) ?? 'image/jpeg';
+    setState(() {
+      _errorMessage = null;
+      _attachments.add(
+        _QueuedClaimAttachment(
+          attachmentType: _selectedAttachmentType,
+          fileName: picked.name,
+          bytes: bytes,
+          mimeType: mime,
+        ),
+      );
+    });
+  }
+
+  // Picks a pdf or image file via file picker and queues it.
+  Future<void> _pickDocument() async {
+    if (_attachments.length >= 5) {
+      return;
+    }
+    try {
+      final file =
+          await ref.read(policyDocumentServiceProvider).pickAndValidateFile();
+      if (file == null || !mounted) {
+        return;
+      }
+      setState(() {
+        _errorMessage = null;
+        _attachments.add(
+          _QueuedClaimAttachment(
+            attachmentType: _selectedAttachmentType,
+            fileName: file.fileName,
+            bytes: file.bytes,
+            mimeType: file.mimeType,
+          ),
+        );
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = error is FormatException
+              ? error.message
+              : 'Impossible de joindre le fichier.';
+        });
+      }
+    }
+  }
+
+  // Computes recommended missing documents for step four and step five.
+  List<String> _computeMissingDocuments() {
+    final missing = <String>[];
+    if (!_attachments.any((a) => a.attachmentType == 'photo_dommage')) {
+      missing.add('Photo des dommages');
+    }
+    if (_reportType != 'aucun' &&
+        !_attachments.any(
+          (a) => a.attachmentType == 'constat' || a.attachmentType == 'pv',
+        )) {
+      missing.add('Constat amiable ou PV');
+    }
+    return missing;
+  }
+
+  // Uploads queued files and invokes the idempotent submit-claim function.
+  Future<void> _submit() async {
+    if (!_confirmedAccuracy || _selectedPolicy == null || _isSubmitting) {
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final repo = ref.read(claimsRepositoryProvider);
+      final uploaded = <Map<String, dynamic>>[];
+
+      for (final item in _attachments) {
+        final path = await repo.uploadClaimFile(
+          folderKey: _idempotencyKey,
+          fileName: item.fileName,
+          bytes: item.bytes,
+          mimeType: item.mimeType,
+        );
+        uploaded.add({
+          'attachment_type': item.attachmentType,
+          'file_path': path,
+          'file_name': item.fileName,
+          'mime_type': item.mimeType,
+          'file_size_bytes': item.bytes.length,
+        });
+      }
+
+      final result = await repo.submitClaim({
+        'idempotency_key': _idempotencyKey,
+        'policy_id': _selectedPolicy!.id,
+        'vehicle_id': _selectedPolicy!.vehicleId,
+        'claim_type': _claimType,
+        'incident_at': _incidentAt.toIso8601String(),
+        'location_label': _locationController.text.trim(),
+        'latitude': _latitude,
+        'longitude': _longitude,
+        'driver_type': _driverType,
+        'driver_name': _driverType == 'autre'
+            ? _driverNameController.text.trim()
+            : null,
+        'vehicle_drivable': _vehicleDrivable,
+        'initial_narrative': _narrativeController.text.trim(),
+        'third_party_identified': _thirdPartyIdentified,
+        'third_party_info': _thirdPartyIdentified
+            ? {
+                'name': _thirdPartyNameController.text.trim(),
+                'plate': _thirdPartyPlateController.text.trim(),
+                'insurer': _thirdPartyInsurerController.text.trim(),
+              }
+            : null,
+        'witnesses_info': _witnessesController.text.trim().isEmpty
+            ? null
+            : _witnessesController.text.trim(),
+        'report_type': _reportType,
+        'missing_documents': _computeMissingDocuments(),
+        'attachments': uploaded,
+      });
+
+      ref.invalidate(homeClaimsSummaryProvider);
+      if (mounted) {
+        setState(() {
+          _receipt = result;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorMessage =
+              'Erreur lors de l’envoi. Vous pouvez réessayer sans risque de doublon.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  // Advances to the next wizard step after validating the current step.
+  void _nextStep() {
+    setState(() {
+      _errorMessage = null;
+    });
+
+    if (_step == 0 && _selectedPolicy == null) {
+      return;
+    }
+    if (_step == 1) {
+      if (_isSafetyBlockedType) {
+        return;
+      }
+      if (_incidentAt.isAfter(DateTime.now())) {
+        setState(() {
+          _errorMessage =
+              'La date du sinistre ne peut pas être dans le futur.';
+        });
+        return;
+      }
+      if (_locationController.text.trim().isEmpty) {
+        setState(() {
+          _errorMessage = 'Veuillez indiquer le lieu du sinistre.';
+        });
+        return;
+      }
+    }
+    if (_step == 2 && _narrativeController.text.trim().isEmpty) {
+      setState(() {
+        _errorMessage = 'Veuillez décrire les circonstances du sinistre.';
+      });
+      return;
+    }
+
+    if (_step < 5) {
+      setState(() {
+        _step += 1;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_receipt != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Déclaration transmise')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.check_circle_outline,
+                    size: 64, color: Colors.green),
+                const SizedBox(height: 16),
+                Text(
+                  'Référence : ${_receipt!['reference']}',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 8),
+                Text('Statut : ${_receipt!['status']}'),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () => context.go('/sinistres/${_receipt!['id']}'),
+                  child: const Text('Voir le dossier'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Déclarer un sinistre (${_step + 1}/6)'),
+      ),
+      body: _loadingPolicies
+          ? const Center(child: CircularProgressIndicator())
+          : _policies.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Aucun contrat actif. Ajoutez d’abord un véhicule et un contrat.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () => context.push('/contrats/nouveau'),
+                          child: const Text('Ajouter un contrat'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : Column(
+                  children: [
+                    LinearProgressIndicator(value: (_step + 1) / 6),
+                    if (_errorMessage != null)
+                      Container(
+                        width: double.infinity,
+                        color: Colors.red.shade50,
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          _errorMessage!,
+                          style: TextStyle(color: Colors.red.shade900),
+                        ),
+                      ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: _buildStepBody(),
+                      ),
+                    ),
+                    SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            if (_step > 0)
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: _isSubmitting
+                                      ? null
+                                      : () => setState(() => _step -= 1),
+                                  child: const Text('Précédent'),
+                                ),
+                              ),
+                            if (_step > 0) const SizedBox(width: 12),
+                            Expanded(
+                              child: _step < 5
+                                  ? FilledButton(
+                                      onPressed: _isSafetyBlockedType
+                                          ? null
+                                          : _nextStep,
+                                      child: const Text('Suivant'),
+                                    )
+                                  : FilledButton(
+                                      onPressed:
+                                          (_confirmedAccuracy && !_isSubmitting)
+                                              ? _submit
+                                              : null,
+                                      child: Text(
+                                        _isSubmitting
+                                            ? 'Envoi en cours...'
+                                            : 'Transmettre la déclaration',
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+    );
+  }
+
+  // Renders the active step content.
+  Widget _buildStepBody() {
+    switch (_step) {
+      case 0:
+        return _buildStepContract();
+      case 1:
+        return _buildStepEvent();
+      case 2:
+        return _buildStepCircumstances();
+      case 3:
+        return _buildStepAttachments();
+      case 4:
+        return _buildStepReview();
+      default:
+        return _buildStepSubmit();
+    }
+  }
+
+  // Builds step one for selecting the contract and vehicle.
+  Widget _buildStepContract() {
+    final policy = _selectedPolicy!;
+    final expiry = evaluatePolicyExpiry(
+      startDate: policy.startDate,
+      endDate: policy.endDate,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: policy.id,
+          decoration: const InputDecoration(
+            labelText: 'Contrat concerné',
+            border: OutlineInputBorder(),
+          ),
+          items: _policies
+              .map(
+                (p) => DropdownMenuItem(
+                  value: p.id,
+                  child: Text('${p.insurerName} • ${p.policyNumber}'),
+                ),
+              )
+              .toList(),
+          onChanged: (value) {
+            setState(() {
+              _selectedPolicy =
+                  _policies.firstWhere((item) => item.id == value);
+            });
+          },
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            title: Text(policy.vehicle?.displayLabel ?? 'Véhicule'),
+            subtitle: Text('Validité : ${expiry.badgeLabel}'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Builds step two for event type, date, location, and driver details.
+  Widget _buildStepEvent() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('Dommages matériels'),
+              selected: !_isSafetyBlockedType && _claimType == 'materiel',
+              onSelected: (_) => setState(() {
+                _isSafetyBlockedType = false;
+                _claimType = 'materiel';
+              }),
+            ),
+            ChoiceChip(
+              label: const Text('Bris de glace'),
+              selected: !_isSafetyBlockedType && _claimType == 'bris_de_glace',
+              onSelected: (_) => setState(() {
+                _isSafetyBlockedType = false;
+                _claimType = 'bris_de_glace';
+              }),
+            ),
+            ChoiceChip(
+              label: const Text('Vol du véhicule'),
+              selected: _isSafetyBlockedType && _claimType == 'vol',
+              onSelected: (_) => setState(() {
+                _isSafetyBlockedType = true;
+                _claimType = 'vol';
+              }),
+            ),
+            ChoiceChip(
+              label: const Text('Dommages corporels'),
+              selected: _isSafetyBlockedType && _claimType == 'corporel',
+              onSelected: (_) => setState(() {
+                _isSafetyBlockedType = true;
+                _claimType = 'corporel';
+              }),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_isSafetyBlockedType) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.red.shade50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.red.shade200),
+            ),
+            child: const Text(
+              'Consigne de sécurité : mettez-vous en sécurité, contactez les '
+              'services de secours (15 / 19 / 177) et votre assureur sans délai. '
+              'Ce type de sinistre est traité hors démonstration MVP.',
+            ),
+          ),
+        ] else ...[
+          OutlinedButton(
+            onPressed: () async {
+              final date = await showDatePicker(
+                context: context,
+                initialDate: _incidentAt,
+                firstDate: DateTime(2000),
+                lastDate: DateTime.now(),
+              );
+              if (date != null && mounted) {
+                setState(() {
+                  _incidentAt = DateTime(
+                    date.year,
+                    date.month,
+                    date.day,
+                    _incidentAt.hour,
+                    _incidentAt.minute,
+                  );
+                });
+              }
+            },
+            child: Text(
+              'Date du sinistre : ${_incidentAt.toIso8601String().split('T').first}',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _locationController,
+            decoration: const InputDecoration(
+              labelText: 'Lieu du sinistre',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _attachGps,
+            icon: const Icon(Icons.location_on_outlined),
+            label: Text(
+              _latitude == null
+                  ? 'Joindre ma position GPS actuelle'
+                  : 'Position jointe : ${_latitude!.toStringAsFixed(4)}, '
+                      '${_longitude!.toStringAsFixed(4)}',
+            ),
+          ),
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'assure', label: Text('Assuré')),
+              ButtonSegment(value: 'autre', label: Text('Autre conducteur')),
+            ],
+            selected: {_driverType},
+            onSelectionChanged: (s) => setState(() => _driverType = s.first),
+          ),
+          if (_driverType == 'autre') ...[
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _driverNameController,
+              decoration: const InputDecoration(
+                labelText: 'Nom du conducteur',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Véhicule roulant'),
+            value: _vehicleDrivable,
+            onChanged: (v) => setState(() => _vehicleDrivable = v),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // Builds step three for narrative, third-party, witnesses, and report type.
+  Widget _buildStepCircumstances() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextFormField(
+          controller: _narrativeController,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            labelText: 'Récit des faits',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Tiers identifié'),
+          value: _thirdPartyIdentified,
+          onChanged: (v) => setState(() => _thirdPartyIdentified = v),
+        ),
+        if (_thirdPartyIdentified) ...[
+          TextFormField(
+            controller: _thirdPartyNameController,
+            decoration: const InputDecoration(
+              labelText: 'Nom du tiers (facultatif)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _thirdPartyPlateController,
+            decoration: const InputDecoration(
+              labelText: 'Immatriculation du tiers (facultatif)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _thirdPartyInsurerController,
+            decoration: const InputDecoration(
+              labelText: 'Assureur du tiers (facultatif)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextFormField(
+          controller: _witnessesController,
+          decoration: const InputDecoration(
+            labelText: 'Témoins (facultatif)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _reportType,
+          decoration: const InputDecoration(
+            labelText: 'Constat / PV',
+            border: OutlineInputBorder(),
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'constat_amiable',
+              child: Text('Constat amiable signé'),
+            ),
+            DropdownMenuItem(
+              value: 'pv_police',
+              child: Text('PV de police / gendarmerie'),
+            ),
+            DropdownMenuItem(
+              value: 'aucun',
+              child: Text('Aucun pour l’instant'),
+            ),
+          ],
+          onChanged: (v) {
+            if (v != null) {
+              setState(() => _reportType = v);
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  // Builds step four for attaching up to five initial files.
+  Widget _buildStepAttachments() {
+    final missing = _computeMissingDocuments();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _selectedAttachmentType,
+          decoration: const InputDecoration(
+            labelText: 'Catégorie de pièce',
+            border: OutlineInputBorder(),
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'photo_dommage',
+              child: Text('Photo des dommages'),
+            ),
+            DropdownMenuItem(value: 'constat', child: Text('Constat amiable')),
+            DropdownMenuItem(value: 'pv', child: Text('PV')),
+            DropdownMenuItem(value: 'carte_grise', child: Text('Carte grise')),
+            DropdownMenuItem(value: 'attestation', child: Text('Attestation')),
+            DropdownMenuItem(
+              value: 'permis',
+              child: Text('Permis de conduire'),
+            ),
+          ],
+          onChanged: (v) {
+            if (v != null) {
+              setState(() => _selectedAttachmentType = v);
+            }
+          },
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _attachments.length >= 5
+                  ? null
+                  : () => _pickImage(ImageSource.camera),
+              icon: const Icon(Icons.camera_alt_outlined),
+              label: const Text('Caméra'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _attachments.length >= 5
+                  ? null
+                  : () => _pickImage(ImageSource.gallery),
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Galerie'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _attachments.length >= 5 ? null : _pickDocument,
+              icon: const Icon(Icons.attach_file),
+              label: const Text('PDF / Fichier'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (missing.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              'Pièces recommandées manquantes : ${missing.join(', ')}',
+            ),
+          ),
+        const SizedBox(height: 10),
+        ..._attachments.map(
+          (item) => Card(
+            child: ListTile(
+              title: Text(item.fileName),
+              subtitle: Text(item.attachmentType),
+              trailing: IconButton(
+                onPressed: () => setState(() => _attachments.remove(item)),
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Builds step five for reviewing all entered facts and alerts.
+  Widget _buildStepReview() {
+    final policy = _selectedPolicy!;
+    final incidentDay = _incidentAt.toIso8601String().split('T').first;
+    final startDay = policy.startDate.toIso8601String().split('T').first;
+    final endDay = policy.endDate.toIso8601String().split('T').first;
+    final outOfDates =
+        incidentDay.compareTo(startDay) < 0 || incidentDay.compareTo(endDay) > 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (outOfDates)
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'Alerte : la date du sinistre est hors des dates déclarées du contrat.',
+            ),
+          ),
+        Text('Contrat : ${policy.insurerName} (${policy.policyNumber})'),
+        Text('Type : $_claimType'),
+        Text('Date : $incidentDay'),
+        Text('Lieu : ${_locationController.text.trim()}'),
+        Text('Pièces jointes : ${_attachments.length} / 5'),
+        const SizedBox(height: 12),
+        const Card(
+          child: ListTile(
+            leading: Icon(Icons.auto_awesome_outlined),
+            title: Text('Reformulation IA du récit (Phase P7)'),
+            subtitle: Text(
+              'Disponible ultérieurement pour structurer votre récit avant envoi.',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // Builds step six for final confirmation and idempotent transmission.
+  Widget _buildStepSubmit() {
+    return CheckboxListTile(
+      value: _confirmedAccuracy,
+      onChanged: _isSubmitting
+          ? null
+          : (v) => setState(() => _confirmedAccuracy = v ?? false),
+      title: const Text(
+        'Je confirme que ces informations sont exactes pour cette déclaration de démonstration.',
+      ),
+    );
+  }
+}
