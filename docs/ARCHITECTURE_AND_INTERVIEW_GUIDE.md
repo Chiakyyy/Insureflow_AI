@@ -209,3 +209,8 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 - Pour permettre la création d'un brouillon de sinistre **dès l'étape 1 (Contrat)** en mode avion, `PoliciesRepository.fetchActivePoliciesWithOfflineFallback()` enregistre un instantané léger des contrats et véhicules actifs dans la table SQLite `cached_policies` (filtrée par `owner_id`) à chaque lecture en ligne réussie.
 - En cas d'échec réseau, l'étape 1 bascule automatiquement sur `cached_policies` avec un bandeau informatif, et la table est purgée à la déconnexion (`clearCachedPolicies(user.id)`).
+
+### 6. Sonde de connectivité préalable (`InternetCheckService`) vs timeout réactif
+
+- Plutôt que d'attendre qu'une requête HTTP Supabase expire (10 à 30 secondes) sur un réseau cellulaire dégradé, `InternetCheckService.hasInternetAccess()` exécute une résolution DNS bornée à `1500 ms` (`InternetAddress.lookup`) vers l'hôte configuré avant d'appeler Supabase.
+- Si la sonde échoue, l'écran bascule instantanément sur `cached_policies` ou sauvegarde le brouillon localement sans bloquer l'interface.

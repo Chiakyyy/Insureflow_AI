@@ -41,12 +41,13 @@ class _ContractsListScreenState extends ConsumerState<ContractsListScreen> {
     });
 
     try {
-      final items =
-          await ref.read(policiesRepositoryProvider).fetchPoliciesPage(
-                archived: _showArchived,
-                page: 0,
-                pageSize: _pageSize,
-              );
+      final items = await ref
+          .read(policiesRepositoryProvider)
+          .fetchPoliciesPage(
+            archived: _showArchived,
+            page: 0,
+            pageSize: _pageSize,
+          );
       if (mounted) {
         setState(() {
           _policies = items;
@@ -80,12 +81,13 @@ class _ContractsListScreenState extends ConsumerState<ContractsListScreen> {
 
     try {
       final nextPage = _currentPage + 1;
-      final items =
-          await ref.read(policiesRepositoryProvider).fetchPoliciesPage(
-                archived: _showArchived,
-                page: nextPage,
-                pageSize: _pageSize,
-              );
+      final items = await ref
+          .read(policiesRepositoryProvider)
+          .fetchPoliciesPage(
+            archived: _showArchived,
+            page: nextPage,
+            pageSize: _pageSize,
+          );
       if (mounted) {
         setState(() {
           _currentPage = nextPage;
@@ -286,8 +288,10 @@ class _PolicyCard extends StatelessWidget {
                     ),
                   ),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: badgeColor,
                       borderRadius: BorderRadius.circular(8),

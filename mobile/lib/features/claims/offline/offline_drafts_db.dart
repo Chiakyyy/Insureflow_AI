@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -151,6 +151,7 @@ class OfflineClaimDraft {
 // Manages private per-account sqlite storage for offline drafts and read states.
 class OfflineDraftsDb {
   Database? _db;
+  String? lastError;
 
   // Opens or initializes the sqlite database in private app support storage.
   Future<Database> _getDb() async {
@@ -163,12 +164,15 @@ class OfflineDraftsDb {
 
     _db = await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
+      onOpen: (db) async {
+        await _createCachedPoliciesTable(db);
+      },
       onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
+        if (oldVersion < 3) {
           await _createCachedPoliciesTable(db);
         }
       },
@@ -284,35 +288,31 @@ class OfflineDraftsDb {
   }) async {
     final db = await _getDb();
     await db.transaction((txn) async {
-      await txn.insert(
-        'claim_drafts',
-        {
-          'id': draft.id,
-          'owner_id': draft.ownerId,
-          'idempotency_key': draft.idempotencyKey,
-          'policy_id': draft.policyId,
-          'vehicle_id': draft.vehicleId,
-          'claim_type': draft.claimType,
-          'incident_at': draft.incidentAt,
-          'location_label': draft.locationLabel,
-          'latitude': draft.latitude,
-          'longitude': draft.longitude,
-          'driver_type': draft.driverType,
-          'driver_name': draft.driverName,
-          'vehicle_drivable': draft.vehicleDrivable ? 1 : 0,
-          'initial_narrative': draft.initialNarrative,
-          'third_party_identified': draft.thirdPartyIdentified ? 1 : 0,
-          'third_party_json': draft.thirdPartyInfo != null
-              ? jsonEncode(draft.thirdPartyInfo)
-              : null,
-          'witnesses_info': draft.witnessesInfo,
-          'report_type': draft.reportType,
-          'sync_status': draft.syncStatus,
-          'last_error': draft.lastError,
-          'updated_at': draft.updatedAt.toUtc().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('claim_drafts', {
+        'id': draft.id,
+        'owner_id': draft.ownerId,
+        'idempotency_key': draft.idempotencyKey,
+        'policy_id': draft.policyId,
+        'vehicle_id': draft.vehicleId,
+        'claim_type': draft.claimType,
+        'incident_at': draft.incidentAt,
+        'location_label': draft.locationLabel,
+        'latitude': draft.latitude,
+        'longitude': draft.longitude,
+        'driver_type': draft.driverType,
+        'driver_name': draft.driverName,
+        'vehicle_drivable': draft.vehicleDrivable ? 1 : 0,
+        'initial_narrative': draft.initialNarrative,
+        'third_party_identified': draft.thirdPartyIdentified ? 1 : 0,
+        'third_party_json': draft.thirdPartyInfo != null
+            ? jsonEncode(draft.thirdPartyInfo)
+            : null,
+        'witnesses_info': draft.witnessesInfo,
+        'report_type': draft.reportType,
+        'sync_status': draft.syncStatus,
+        'last_error': draft.lastError,
+        'updated_at': draft.updatedAt.toUtc().toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
 
       await txn.delete(
         'claim_draft_attachments',
@@ -466,15 +466,11 @@ class OfflineDraftsDb {
     final now = DateTime.now().toUtc().toIso8601String();
     await db.transaction((txn) async {
       for (final id in notificationIds) {
-        await txn.insert(
-          'read_notifications',
-          {
-            'owner_id': ownerId,
-            'notification_id': id,
-            'read_at': now,
-          },
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
+        await txn.insert('read_notifications', {
+          'owner_id': ownerId,
+          'notification_id': id,
+          'read_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
   }
@@ -496,72 +492,84 @@ class OfflineDraftsDb {
     String ownerId,
     List<PolicyModel> policies,
   ) async {
-    final db = await _getDb();
-    final now = DateTime.now().toUtc().toIso8601String();
-    await db.transaction((txn) async {
-      await txn.delete(
-        'cached_policies',
-        where: 'owner_id = ?',
-        whereArgs: [ownerId],
-      );
-      for (final policy in policies) {
-        await txn.insert('cached_policies', {
-          'policy_id': policy.id,
-          'owner_id': ownerId,
-          'vehicle_id': policy.vehicleId,
-          'insurer_name': policy.insurerName,
-          'policy_number': policy.policyNumber,
-          'start_date': policy.startDate.toIso8601String().split('T').first,
-          'end_date': policy.endDate.toIso8601String().split('T').first,
-          'coverages_json': jsonEncode(policy.coverages),
-          'deductible_amount': policy.deductibleAmount,
-          'is_archived': policy.isArchived ? 1 : 0,
-          'plate_number': policy.vehicle?.plateNumber ?? '',
-          'brand': policy.vehicle?.brand ?? '',
-          'model': policy.vehicle?.model ?? '',
-          'year': policy.vehicle?.year,
-          'cached_at': now,
-        });
-      }
-    });
+    try {
+      final db = await _getDb();
+      final now = DateTime.now().toUtc().toIso8601String();
+      await db.transaction((txn) async {
+        await txn.delete(
+          'cached_policies',
+          where: 'owner_id = ?',
+          whereArgs: [ownerId],
+        );
+        for (final policy in policies) {
+          await txn.insert('cached_policies', {
+            'policy_id': policy.id,
+            'owner_id': ownerId,
+            'vehicle_id': policy.vehicleId,
+            'insurer_name': policy.insurerName,
+            'policy_number': policy.policyNumber,
+            'start_date': policy.startDate.toIso8601String().split('T').first,
+            'end_date': policy.endDate.toIso8601String().split('T').first,
+            'coverages_json': jsonEncode(policy.coverages),
+            'deductible_amount': policy.deductibleAmount,
+            'is_archived': policy.isArchived ? 1 : 0,
+            'plate_number': policy.vehicle?.plateNumber ?? '',
+            'brand': policy.vehicle?.brand ?? '',
+            'model': policy.vehicle?.model ?? '',
+            'year': policy.vehicle?.year,
+            'cached_at': now,
+          });
+        }
+      });
+    } catch (error) {
+      lastError = error.toString();
+      debugPrint('Failed to replace cached policies: $error');
+      rethrow;
+    }
   }
 
   // Returns non-archived cached policies and vehicles for the given owner.
   Future<List<PolicyModel>> getCachedPolicies(String ownerId) async {
-    final db = await _getDb();
-    final rows = await db.query(
-      'cached_policies',
-      where: 'owner_id = ? AND is_archived = 0',
-      whereArgs: [ownerId],
-      orderBy: 'end_date ASC',
-    );
-
-    return rows.map((row) {
-      final coveragesRaw =
-          jsonDecode(row['coverages_json'] as String) as List<dynamic>;
-      return PolicyModel(
-        id: row['policy_id'] as String,
-        ownerId: row['owner_id'] as String,
-        vehicleId: row['vehicle_id'] as String,
-        insurerName: row['insurer_name'] as String,
-        policyNumber: row['policy_number'] as String,
-        startDate: DateTime.parse(row['start_date'] as String),
-        endDate: DateTime.parse(row['end_date'] as String),
-        coverages: coveragesRaw.map((e) => e.toString()).toList(),
-        deductibleAmount: (row['deductible_amount'] as num?)?.toDouble(),
-        isVerified: false,
-        isArchived: false,
-        vehicle: VehicleModel(
-          id: row['vehicle_id'] as String,
-          ownerId: row['owner_id'] as String,
-          plateNumber: row['plate_number'] as String,
-          brand: row['brand'] as String,
-          model: row['model'] as String,
-          year: row['year'] as int?,
-          isArchived: false,
-        ),
+    try {
+      final db = await _getDb();
+      final rows = await db.query(
+        'cached_policies',
+        where: 'owner_id = ? AND is_archived = 0',
+        whereArgs: [ownerId],
+        orderBy: 'end_date ASC',
       );
-    }).toList();
+
+      return rows.map((row) {
+        final coveragesRaw =
+            jsonDecode(row['coverages_json'] as String) as List<dynamic>;
+        return PolicyModel(
+          id: row['policy_id'] as String,
+          ownerId: row['owner_id'] as String,
+          vehicleId: row['vehicle_id'] as String,
+          insurerName: row['insurer_name'] as String,
+          policyNumber: row['policy_number'] as String,
+          startDate: DateTime.parse(row['start_date'] as String),
+          endDate: DateTime.parse(row['end_date'] as String),
+          coverages: coveragesRaw.map((e) => e.toString()).toList(),
+          deductibleAmount: (row['deductible_amount'] as num?)?.toDouble(),
+          isVerified: false,
+          isArchived: false,
+          vehicle: VehicleModel(
+            id: row['vehicle_id'] as String,
+            ownerId: row['owner_id'] as String,
+            plateNumber: row['plate_number'] as String,
+            brand: row['brand'] as String,
+            model: row['model'] as String,
+            year: row['year'] as int?,
+            isArchived: false,
+          ),
+        );
+      }).toList();
+    } catch (error) {
+      lastError = error.toString();
+      debugPrint('Failed to read cached policies: $error');
+      rethrow;
+    }
   }
 
   // Deletes cached policy rows for the given owner on sign-out.

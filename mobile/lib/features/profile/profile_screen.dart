@@ -23,6 +23,41 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   String? _hydratedProfileId;
   bool _isSaving = false;
   String? _feedbackMessage;
+  int _cachedPoliciesCount = 0;
+  int _localDraftsCount = 0;
+  String? _sqliteError;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshSqliteDiagnostics();
+  }
+
+  // Loads local sqlite row counts and error state for diagnostics.
+  Future<void> _refreshSqliteDiagnostics() async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      return;
+    }
+    final db = ref.read(offlineDraftsDbProvider);
+    try {
+      final cached = await db.getCachedPolicies(user.id);
+      final drafts = await db.fetchDrafts(user.id);
+      if (mounted) {
+        setState(() {
+          _cachedPoliciesCount = cached.length;
+          _localDraftsCount = drafts.length;
+          _sqliteError = db.lastError;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _sqliteError = db.lastError ?? error.toString();
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -54,7 +89,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     });
 
     try {
-      await ref.read(profileRepositoryProvider).updateProfile(
+      await ref
+          .read(profileRepositoryProvider)
+          .updateProfile(
             userId: profile.id,
             displayName: _nameController.text,
             phone: _phoneController.text,
@@ -222,10 +259,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               value: 'fr',
                               child: Text('Français'),
                             ),
-                            DropdownMenuItem(
-                              value: 'ar',
-                              child: Text('Arabe'),
-                            ),
+                            DropdownMenuItem(value: 'ar', child: Text('Arabe')),
                           ],
                           onChanged: (value) {
                             if (value != null) {
@@ -241,8 +275,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           const SizedBox(height: 12),
                         ],
                         FilledButton(
-                          onPressed:
-                              _isSaving ? null : () => _saveProfile(profile),
+                          onPressed: _isSaving
+                              ? null
+                              : () => _saveProfile(profile),
                           child: Text(
                             _isSaving ? 'Enregistrement...' : 'Enregistrer',
                           ),
@@ -266,6 +301,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   .cancelAll();
                             }
                           },
+                        ),
+                        const SizedBox(height: 16),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text(
+                                      'Diagnostic cache local (SQLite)',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: _refreshSqliteDiagnostics,
+                                      child: const Text('Actualiser'),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  _sqliteError == null
+                                      ? 'Statut : Initialisé'
+                                      : 'Erreur : $_sqliteError',
+                                ),
+                                Text(
+                                  'Contrats en cache : $_cachedPoliciesCount',
+                                ),
+                                Text('Brouillons locaux : $_localDraftsCount'),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),

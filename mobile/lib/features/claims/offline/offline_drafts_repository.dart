@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/network/internet_check_service.dart';
 import '../claims_repository.dart';
 import 'offline_drafts_db.dart';
 
@@ -27,6 +28,12 @@ class OfflineDraftsSyncService {
 
   // Sends a local draft to the server and deletes it only on success.
   Future<Map<String, dynamic>> sendDraftNow(OfflineClaimDraft draft) async {
+    final hasNet =
+        await _ref.read(internetCheckServiceProvider).hasInternetAccess();
+    if (!hasNet) {
+      throw StateError('Réseau indisponible. Brouillon conservé localement.');
+    }
+
     final db = _ref.read(offlineDraftsDbProvider);
     final claimsRepo = _ref.read(claimsRepositoryProvider);
 

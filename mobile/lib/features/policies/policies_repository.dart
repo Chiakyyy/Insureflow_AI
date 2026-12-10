@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/network/internet_check_service.dart';
 import '../claims/offline/offline_drafts_db.dart';
 import 'policy_document_service.dart';
 import 'policy_models.dart';
@@ -10,6 +11,7 @@ final policiesRepositoryProvider = Provider<PoliciesRepository>((ref) {
   return PoliciesRepository(
     Supabase.instance.client,
     ref.read(offlineDraftsDbProvider),
+    ref.read(internetCheckServiceProvider),
   );
 });
 
@@ -24,20 +26,18 @@ final activeVehiclesProvider = FutureProvider<List<VehicleModel>>((ref) async {
 });
 
 // Loads a single policy with its vehicle and documents.
-final policyDetailProvider =
-    FutureProvider.family<PolicyModel?, String>((ref, policyId) async {
+final policyDetailProvider = FutureProvider.family<PolicyModel?, String>((
+  ref,
+  policyId,
+) async {
   return ref.read(policiesRepositoryProvider).fetchPolicyDetail(policyId);
 });
 
 // Loads active policies to compute home dashboard expiry alerts.
-final homePolicyAlertsProvider =
-    FutureProvider<HomePolicySummary>((ref) async {
-  final policies =
-      await ref.read(policiesRepositoryProvider).fetchPoliciesPage(
-            archived: false,
-            page: 0,
-            pageSize: 50,
-          );
+final homePolicyAlertsProvider = FutureProvider<HomePolicySummary>((ref) async {
+  final policies = await ref
+      .read(policiesRepositoryProvider)
+      .fetchPoliciesPage(archived: false, page: 0, pageSize: 50);
   final alerts = policies.where((policy) {
     final info = evaluatePolicyExpiry(
       startDate: policy.startDate,
@@ -65,15 +65,22 @@ class HomePolicySummary {
 
 // Handles crud, pagination, and archiving for vehicles and policies.
 class PoliciesRepository {
-  PoliciesRepository(this._client, this._offlineDb);
+  PoliciesRepository(this._client, this._offlineDb, this._internetCheck);
 
   final SupabaseClient _client;
   final OfflineDraftsDb _offlineDb;
+  final InternetCheckService _internetCheck;
 
-  // Fetches active policies online and falls back to sqlite cache offline.
+  // Checks reachability first, then fetches online or falls back to sqlite.
   Future<({List<PolicyModel> policies, bool fromOfflineCache})>
-      fetchActivePoliciesWithOfflineFallback() async {
+  fetchActivePoliciesWithOfflineFallback() async {
     final user = _client.auth.currentUser;
+    final hasNet = await _internetCheck.hasInternetAccess();
+    if (!hasNet && user != null) {
+      final cached = await _offlineDb.getCachedPolicies(user.id);
+      return (policies: cached, fromOfflineCache: true);
+    }
+
     try {
       final online = await fetchPoliciesPage(
         archived: false,
@@ -103,9 +110,7 @@ class PoliciesRepository {
         .eq('is_archived', false)
         .order('created_at', ascending: false);
 
-    return rows
-        .map<VehicleModel>((row) => VehicleModel.fromJson(row))
-        .toList();
+    return rows.map<VehicleModel>((row) => VehicleModel.fromJson(row)).toList();
   }
 
   // Fetches a paginated list of active or archived policies.

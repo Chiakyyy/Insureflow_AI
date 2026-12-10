@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/network/internet_check_service.dart';
 import '../../policies/policies_repository.dart';
 import '../../policies/policy_document_service.dart';
 import '../../policies/policy_models.dart';
@@ -512,6 +513,21 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
       _errorMessage = null;
     });
 
+    final hasNet =
+        await ref.read(internetCheckServiceProvider).hasInternetAccess();
+    if (!hasNet) {
+      await _saveLocalDraft();
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _errorMessage =
+              'Mode hors ligne : brouillon enregistré localement. '
+              'Vous pourrez l’envoyer dès le retour du réseau.';
+        });
+      }
+      return;
+    }
+
     try {
       final repo = ref.read(claimsRepositoryProvider);
       final uploaded = <Map<String, dynamic>>[];
@@ -798,10 +814,10 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
               color: Colors.amber.shade50,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Text(
-              'Mode hors ligne : sélection parmi vos contrats enregistrés '
-              'localement. L’envoi s’effectuera au retour du réseau.',
-              style: TextStyle(fontSize: 13),
+            child: Text(
+              'Mode hors ligne — ${_policies.length} contrat(s) chargé(s) '
+              'depuis le cache local.',
+              style: const TextStyle(fontSize: 13),
             ),
           ),
         ],
@@ -1091,10 +1107,10 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
               color: Colors.amber.shade50,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Text(
-              'Mode hors ligne : sélection parmi vos contrats enregistrés '
-              'localement. L’envoi s’effectuera au retour du réseau.',
-              style: TextStyle(fontSize: 13),
+            child: Text(
+              'Mode hors ligne — ${_policies.length} contrat(s) chargé(s) '
+              'depuis le cache local.',
+              style: const TextStyle(fontSize: 13),
             ),
           ),
         ],
