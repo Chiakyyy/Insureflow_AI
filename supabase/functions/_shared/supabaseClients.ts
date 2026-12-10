@@ -12,6 +12,11 @@ export function createSupabaseClients(authHeader: string | null) {
     },
   });
 
-  const adminClient = createClient(supabaseUrl, serviceRoleKey);
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
   return { userClient, adminClient };
 }

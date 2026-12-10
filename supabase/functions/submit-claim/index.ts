@@ -24,21 +24,59 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Authentification requise." }, 401);
     }
 
-    const { data: profile } = await adminClient
+    // Looks up the caller role and auto-provisions a missing policyholder row.
+    const initialLookup = await adminClient
       .from("profiles")
-      .select("role")
+      .select("id, role")
       .eq("id", user.id)
       .maybeSingle();
 
-    if (profile?.role !== "assure") {
+    let profile = initialLookup.data;
+    const profileError = initialLookup.error;
+
+    if (profileError) {
+      console.error(
+        JSON.stringify({
+          request_id: requestId,
+          profile_error_code: profileError.code,
+          profile_error_message: profileError.message,
+        }),
+      );
+    }
+
+    if (!profileError && !profile) {
+      await adminClient
+        .from("profiles")
+        .upsert(
+          { id: user.id, role: "assure" },
+          { onConflict: "id", ignoreDuplicates: true },
+        );
+      const refetched = await adminClient
+        .from("profiles")
+        .select("id, role")
+        .eq("id", user.id)
+        .maybeSingle();
+      profile = refetched.data;
+    }
+
+    const role = (profile?.role ?? "").trim().toLowerCase();
+    if (role !== "assure") {
       console.warn(
-        JSON.stringify({ request_id: requestId, code: "ROLE_NOT_ASSURE" }),
+        JSON.stringify({
+          request_id: requestId,
+          code: "ROLE_NOT_ASSURE",
+          detected_role: role || "missing",
+          profile_error_code: profileError?.code ?? null,
+        }),
       );
       return jsonResponse(
         {
           error:
-            "Accès refusé : seul un compte assuré peut déclarer un sinistre.",
+            `Accès refusé : compte de type "${role || "inconnu"}". ` +
+            "Seul un compte assuré peut déclarer un sinistre.",
           code: "ROLE_NOT_ASSURE",
+          detected_role: role || "missing",
+          profile_error_code: profileError?.code ?? null,
         },
         403,
       );
