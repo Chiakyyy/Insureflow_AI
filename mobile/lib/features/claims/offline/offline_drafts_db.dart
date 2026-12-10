@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import '../../policies/policy_models.dart';
 
 // Provides the per-account local sqlite database for drafts and read states.
 final offlineDraftsDbProvider = Provider<OfflineDraftsDb>((ref) {
@@ -162,9 +163,14 @@ class OfflineDraftsDb {
 
     _db = await openDatabase(
       dbPath,
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createCachedPoliciesTable(db);
+        }
       },
       onCreate: (db, version) async {
         await db.execute('''
@@ -214,10 +220,35 @@ class OfflineDraftsDb {
             PRIMARY KEY (owner_id, notification_id)
           )
         ''');
+
+        await _createCachedPoliciesTable(db);
       },
     );
 
     return _db!;
+  }
+
+  // Creates the per-account cached policies table for offline wizard step one.
+  Future<void> _createCachedPoliciesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cached_policies (
+        policy_id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        vehicle_id TEXT NOT NULL,
+        insurer_name TEXT NOT NULL,
+        policy_number TEXT NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        coverages_json TEXT NOT NULL,
+        deductible_amount REAL,
+        is_archived INTEGER NOT NULL DEFAULT 0,
+        plate_number TEXT NOT NULL,
+        brand TEXT NOT NULL,
+        model TEXT NOT NULL,
+        year INTEGER,
+        cached_at TEXT NOT NULL
+      )
+    ''');
   }
 
   // Copies attachment bytes into a private per-account draft directory.
@@ -458,5 +489,88 @@ class OfflineDraftsDb {
       whereArgs: [ownerId],
     );
     return rows.map((row) => row['notification_id'] as String).toSet();
+  }
+
+  // Replaces cached active policies for the given owner inside a transaction.
+  Future<void> replaceCachedPolicies(
+    String ownerId,
+    List<PolicyModel> policies,
+  ) async {
+    final db = await _getDb();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.delete(
+        'cached_policies',
+        where: 'owner_id = ?',
+        whereArgs: [ownerId],
+      );
+      for (final policy in policies) {
+        await txn.insert('cached_policies', {
+          'policy_id': policy.id,
+          'owner_id': ownerId,
+          'vehicle_id': policy.vehicleId,
+          'insurer_name': policy.insurerName,
+          'policy_number': policy.policyNumber,
+          'start_date': policy.startDate.toIso8601String().split('T').first,
+          'end_date': policy.endDate.toIso8601String().split('T').first,
+          'coverages_json': jsonEncode(policy.coverages),
+          'deductible_amount': policy.deductibleAmount,
+          'is_archived': policy.isArchived ? 1 : 0,
+          'plate_number': policy.vehicle?.plateNumber ?? '',
+          'brand': policy.vehicle?.brand ?? '',
+          'model': policy.vehicle?.model ?? '',
+          'year': policy.vehicle?.year,
+          'cached_at': now,
+        });
+      }
+    });
+  }
+
+  // Returns non-archived cached policies and vehicles for the given owner.
+  Future<List<PolicyModel>> getCachedPolicies(String ownerId) async {
+    final db = await _getDb();
+    final rows = await db.query(
+      'cached_policies',
+      where: 'owner_id = ? AND is_archived = 0',
+      whereArgs: [ownerId],
+      orderBy: 'end_date ASC',
+    );
+
+    return rows.map((row) {
+      final coveragesRaw =
+          jsonDecode(row['coverages_json'] as String) as List<dynamic>;
+      return PolicyModel(
+        id: row['policy_id'] as String,
+        ownerId: row['owner_id'] as String,
+        vehicleId: row['vehicle_id'] as String,
+        insurerName: row['insurer_name'] as String,
+        policyNumber: row['policy_number'] as String,
+        startDate: DateTime.parse(row['start_date'] as String),
+        endDate: DateTime.parse(row['end_date'] as String),
+        coverages: coveragesRaw.map((e) => e.toString()).toList(),
+        deductibleAmount: (row['deductible_amount'] as num?)?.toDouble(),
+        isVerified: false,
+        isArchived: false,
+        vehicle: VehicleModel(
+          id: row['vehicle_id'] as String,
+          ownerId: row['owner_id'] as String,
+          plateNumber: row['plate_number'] as String,
+          brand: row['brand'] as String,
+          model: row['model'] as String,
+          year: row['year'] as int?,
+          isArchived: false,
+        ),
+      );
+    }).toList();
+  }
+
+  // Deletes cached policy rows for the given owner on sign-out.
+  Future<void> clearCachedPolicies(String ownerId) async {
+    final db = await _getDb();
+    await db.delete(
+      'cached_policies',
+      where: 'owner_id = ?',
+      whereArgs: [ownerId],
+    );
   }
 }

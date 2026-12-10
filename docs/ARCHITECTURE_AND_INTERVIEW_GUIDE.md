@@ -204,3 +204,8 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Comment gérer les permissions de notification sur Android 13+ ?**  
 **R :** `requestNotificationsPermission()` est appelée poliment lors de la planification ; en cas de refus, l'application n'est jamais bloquée et l'échéance reste visible dans le tableau de bord et le centre de notifications in-app.
+
+### 5. Cache local en lecture seule pour les contrats (`cached_policies`)
+
+- Pour permettre la création d'un brouillon de sinistre **dès l'étape 1 (Contrat)** en mode avion, `PoliciesRepository.fetchActivePoliciesWithOfflineFallback()` enregistre un instantané léger des contrats et véhicules actifs dans la table SQLite `cached_policies` (filtrée par `owner_id`) à chaque lecture en ligne réussie.
+- En cas d'échec réseau, l'étape 1 bascule automatiquement sur `cached_policies` avec un bandeau informatif, et la table est purgée à la déconnexion (`clearCachedPolicies(user.id)`).

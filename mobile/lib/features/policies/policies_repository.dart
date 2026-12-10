@@ -1,12 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../claims/offline/offline_drafts_db.dart';
 import 'policy_document_service.dart';
 import 'policy_models.dart';
 import 'policy_status_helper.dart';
 
 // Provides the policies repository backed by supabase.
 final policiesRepositoryProvider = Provider<PoliciesRepository>((ref) {
-  return PoliciesRepository(Supabase.instance.client);
+  return PoliciesRepository(
+    Supabase.instance.client,
+    ref.read(offlineDraftsDbProvider),
+  );
 });
 
 // Provides the private document upload and signed-url service.
@@ -61,9 +65,35 @@ class HomePolicySummary {
 
 // Handles crud, pagination, and archiving for vehicles and policies.
 class PoliciesRepository {
-  PoliciesRepository(this._client);
+  PoliciesRepository(this._client, this._offlineDb);
 
   final SupabaseClient _client;
+  final OfflineDraftsDb _offlineDb;
+
+  // Fetches active policies online and falls back to sqlite cache offline.
+  Future<({List<PolicyModel> policies, bool fromOfflineCache})>
+      fetchActivePoliciesWithOfflineFallback() async {
+    final user = _client.auth.currentUser;
+    try {
+      final online = await fetchPoliciesPage(
+        archived: false,
+        page: 0,
+        pageSize: 50,
+      );
+      if (user != null) {
+        await _offlineDb.replaceCachedPolicies(user.id, online);
+      }
+      return (policies: online, fromOfflineCache: false);
+    } catch (_) {
+      if (user != null) {
+        final cached = await _offlineDb.getCachedPolicies(user.id);
+        if (cached.isNotEmpty) {
+          return (policies: cached, fromOfflineCache: true);
+        }
+      }
+      rethrow;
+    }
+  }
 
   // Fetches active vehicles ordered by most recently created.
   Future<List<VehicleModel>> fetchActiveVehicles() async {

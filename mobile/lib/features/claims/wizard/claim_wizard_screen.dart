@@ -57,6 +57,7 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
   int _step = 0;
   List<PolicyModel> _policies = [];
   bool _loadingPolicies = true;
+  bool _usingOfflinePolicies = false;
   PolicyModel? _selectedPolicy;
 
   String _claimType = 'materiel';
@@ -104,15 +105,17 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
   // Loads active policies and any existing local draft to resume.
   Future<void> _loadPolicies() async {
     try {
-      final list = await ref
+      final result = await ref
           .read(policiesRepositoryProvider)
-          .fetchPoliciesPage(archived: false, page: 0, pageSize: 50);
+          .fetchActivePoliciesWithOfflineFallback();
+      final list = result.policies;
       if (widget.initialDraftId != null) {
         await _restoreDraft(widget.initialDraftId!, list);
       }
       if (mounted) {
         setState(() {
           _policies = list;
+          _usingOfflinePolicies = result.fromOfflineCache;
           if (_selectedPolicy == null && widget.initialPolicyId != null) {
             _selectedPolicy = list
                 .where((p) => p.id == widget.initialPolicyId)
@@ -787,6 +790,21 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_usingOfflinePolicies) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'Mode hors ligne : sélection parmi vos contrats enregistrés '
+              'localement. L’envoi s’effectuera au retour du réseau.',
+              style: TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
         DropdownButtonFormField<String>(
           initialValue: policy.id,
           decoration: const InputDecoration(
@@ -1065,6 +1083,21 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_usingOfflinePolicies) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Text(
+              'Mode hors ligne : sélection parmi vos contrats enregistrés '
+              'localement. L’envoi s’effectuera au retour du réseau.',
+              style: TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
         DropdownButtonFormField<String>(
           initialValue: _selectedAttachmentType,
           decoration: const InputDecoration(

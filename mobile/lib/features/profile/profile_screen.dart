@@ -120,6 +120,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           await db.purgeOwnerDrafts(user.id);
         }
       }
+      await db.clearCachedPolicies(user.id);
     }
 
     await ref.read(authControllerProvider.notifier).signOut();
