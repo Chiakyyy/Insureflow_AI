@@ -5,6 +5,18 @@ import 'policies_repository.dart';
 import 'policy_document_service.dart';
 import '../scanner/screens/document_capture_screen.dart';
 import '../scanner/screens/ocr_verification_screen.dart';
+import '../scanner/services/scanner_image_service.dart';
+
+// Holds a queued private document waiting to be uploaded on contract save.
+class PendingPolicyDocument {
+  const PendingPolicyDocument({
+    required this.documentType,
+    required this.file,
+  });
+
+  final String documentType;
+  final PickedPolicyFile file;
+}
 
 // Provides a form to create or edit a vehicle and its insurance policy.
 class PolicyFormScreen extends ConsumerStatefulWidget {
@@ -47,7 +59,7 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
   String? _selectedVehicleId;
   bool _createNewVehicle = true;
 
-  PickedPolicyFile? _pickedFile;
+  final List<PendingPolicyDocument> _pendingDocuments = [];
   String _selectedDocType = 'attestation';
   bool _isInitializing = false;
   bool _isSaving = false;
@@ -144,7 +156,7 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
           await ref.read(policyDocumentServiceProvider).pickAndValidateFile();
       if (file != null && mounted) {
         setState(() {
-          _pickedFile = file;
+          _queuePendingDocument(_selectedDocType, file);
         });
       }
     } catch (error) {
@@ -155,6 +167,28 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
               : 'Impossible de sélectionner le fichier.';
         });
       }
+    }
+  }
+
+  // Queues a document and replaces only an earlier pending item of the same type.
+  void _queuePendingDocument(String documentType, PickedPolicyFile file) {
+    _pendingDocuments.removeWhere((item) => item.documentType == documentType);
+    _pendingDocuments.add(
+      PendingPolicyDocument(documentType: documentType, file: file),
+    );
+  }
+
+  // Returns a french label for a pending document type.
+  String _docTypeLabel(String documentType) {
+    switch (documentType) {
+      case 'carte_grise':
+        return 'Carte grise';
+      case 'attestation':
+        return 'Attestation d’assurance';
+      case 'contrat_pdf':
+        return 'Contrat PDF';
+      default:
+        return 'Justificatif';
     }
   }
 
@@ -175,38 +209,44 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
 
     setState(() {
       _selectedDocType = confirmed.documentType;
-      _pickedFile = PickedPolicyFile(
-        fileName: confirmed.originalFileName,
-        bytes: confirmed.originalBytes,
-        mimeType: confirmed.originalMimeType,
+      _queuePendingDocument(
+        confirmed.documentType,
+        PickedPolicyFile(
+          fileName: confirmed.originalFileName,
+          bytes: confirmed.originalBytes,
+          mimeType: confirmed.originalMimeType,
+        ),
       );
-      if (confirmed.plateNumber != null) {
-        _createNewVehicle = true;
-        _plateController.text = confirmed.plateNumber!;
-      }
-      if (confirmed.brand != null) {
-        _brandController.text = confirmed.brand!;
-      }
-      if (confirmed.model != null) {
-        _modelController.text = confirmed.model!;
-      }
-      if (confirmed.year != null) {
-        _yearController.text = confirmed.year!.toString();
-      }
-      if (confirmed.vin != null) {
-        _vinController.text = confirmed.vin!;
-      }
-      if (confirmed.insurerName != null) {
-        _insurerController.text = confirmed.insurerName!;
-      }
-      if (confirmed.policyNumber != null) {
-        _policyNumberController.text = confirmed.policyNumber!;
-      }
-      if (confirmed.startDate != null) {
-        _startDate = confirmed.startDate!;
-      }
-      if (confirmed.endDate != null) {
-        _endDate = confirmed.endDate!;
+      if (confirmed.documentType == 'carte_grise') {
+        if (confirmed.plateNumber != null) {
+          _createNewVehicle = true;
+          _plateController.text = confirmed.plateNumber!;
+        }
+        if (confirmed.brand != null) {
+          _brandController.text = confirmed.brand!;
+        }
+        if (confirmed.model != null) {
+          _modelController.text = confirmed.model!;
+        }
+        if (confirmed.year != null) {
+          _yearController.text = confirmed.year!.toString();
+        }
+        if (confirmed.vin != null) {
+          _vinController.text = confirmed.vin!;
+        }
+      } else {
+        if (confirmed.insurerName != null) {
+          _insurerController.text = confirmed.insurerName!;
+        }
+        if (confirmed.policyNumber != null) {
+          _policyNumberController.text = confirmed.policyNumber!;
+        }
+        if (confirmed.startDate != null) {
+          _startDate = confirmed.startDate!;
+        }
+        if (confirmed.endDate != null) {
+          _endDate = confirmed.endDate!;
+        }
       }
     });
   }
@@ -267,15 +307,17 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
         deductibleAmount: deductible,
       );
 
-      if (_pickedFile != null) {
+      for (final pending in _pendingDocuments) {
         await ref.read(policyDocumentServiceProvider).uploadDocument(
-              file: _pickedFile!,
+              file: pending.file,
               policyId: savedPolicy.id,
               vehicleId: vehicleId,
-              documentType: _selectedDocType,
+              documentType: pending.documentType,
             );
       }
 
+      _pendingDocuments.clear();
+      await ref.read(scannerImageServiceProvider).cleanupTempFiles();
       ref.invalidate(activeVehiclesProvider);
       ref.invalidate(homePolicyAlertsProvider);
       if (widget.policyId != null) {
@@ -557,7 +599,7 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'Justificatif privé (facultatif)',
+                      'Justificatifs privés à joindre',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 8),
@@ -593,12 +635,42 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                     OutlinedButton.icon(
                       onPressed: _isSaving ? null : _pickAttachment,
                       icon: const Icon(Icons.attach_file),
-                      label: Text(
-                        _pickedFile == null
-                            ? 'Joindre un PDF ou une image (max 5 Mo)'
-                            : _pickedFile!.fileName,
+                      label: const Text(
+                        'Joindre un PDF ou une image (max 5 Mo)',
                       ),
                     ),
+                    if (_pendingDocuments.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ..._pendingDocuments.map((pending) {
+                        final sizeKb =
+                            (pending.file.bytes.length / 1024).ceil();
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            leading: const Icon(Icons.description_outlined),
+                            title: Text(
+                              pending.file.fileName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              '${_docTypeLabel(pending.documentType)} • $sizeKb Ko',
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Supprimer',
+                              onPressed: _isSaving
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _pendingDocuments.remove(pending);
+                                      });
+                                    },
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
                     const SizedBox(height: 20),
                     FilledButton(
                       onPressed: _isSaving ? null : _submit,

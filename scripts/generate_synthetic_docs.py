@@ -1,11 +1,18 @@
 from pathlib import Path
+import arabic_reshaper
+from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
-# Generates ten synthetic demonstration documents for ocr benchmarking.
+# Generates eleven synthetic demonstration documents for ocr benchmarking.
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "test_dataset"
 WIDTH = 1200
 HEIGHT = 1600
 STAMP_TEXT = "SPECIMEN FICTIF — DÉMONSTRATION"
+
+
+# Reshapes arabic characters and applies bidirectional ordering for pillow.
+def shape_arabic(text: str) -> str:
+    return get_display(arabic_reshaper.reshape(text))
 
 
 # Loads a truetype font with a safe default fallback.
@@ -175,8 +182,8 @@ def main() -> None:
             ],
             accent_color=(51, 65, 85),
             extra_lines=[
-                "الاسم الكامل: أمين بناني",
-                "العنوان: الدار البيضاء",
+                shape_arabic("الاسم الكامل: أمين بناني"),
+                shape_arabic("العنوان: الدار البيضاء"),
             ],
         ),
     }
@@ -212,6 +219,72 @@ def main() -> None:
     blurry = blurry_source.filter(ImageFilter.GaussianBlur(radius=4.5))
     blurry = ImageEnhance.Contrast(blurry).enhance(0.45)
     docs["doc_10_blurry_low_contrast.png"] = blurry
+
+    # Generates the full arabic attestation with right-aligned columns.
+    ar_image = Image.new("RGB", (WIDTH, HEIGHT), (250, 250, 248))
+    ar_draw = ImageDraw.Draw(ar_image)
+    ar_title_font = load_font(42, bold=True)
+    ar_stamp_font = load_font(30, bold=True)
+    ar_text_font = load_font(30, bold=False)
+
+    ar_draw.rectangle([40, 40, WIDTH - 40, 200], fill=(15, 76, 129))
+    ar_draw.text(
+        (WIDTH - 70, 95),
+        shape_arabic("شهادة التأمين على السيارات"),
+        fill=(255, 255, 255),
+        font=ar_title_font,
+        anchor="rm",
+    )
+    ar_draw.rectangle(
+        [40, 230, WIDTH - 40, 300],
+        fill=(255, 243, 205),
+        outline=(217, 119, 6),
+        width=3,
+    )
+    ar_draw.text(
+        (WIDTH - 70, 265),
+        shape_arabic("نموذج تجريبي — للأغراض الاختبارية فقط"),
+        fill=(146, 64, 14),
+        font=ar_stamp_font,
+        anchor="rm",
+    )
+
+    ar_rows = [
+        ("شركة التأمين", "وفاء للتأمين (تجريبي)"),
+        ("رقم البوليصة", "POL-AR-2026-901"),
+        ("تاريخ البداية", "01/04/2026"),
+        ("تاريخ الانتهاء", "31/03/2027"),
+        ("رقم التسجيل", "14520-أ-26"),
+    ]
+    top = 340
+    row_height = 110
+    for idx, (label, value) in enumerate(ar_rows):
+        y0 = top + idx * row_height
+        y1 = y0 + row_height
+        fill = (255, 255, 255) if idx % 2 == 0 else (243, 246, 250)
+        ar_draw.rectangle(
+            [40, y0, WIDTH - 40, y1],
+            fill=fill,
+            outline=(180, 190, 200),
+            width=2,
+        )
+        ar_draw.line([770, y0, 770, y1], fill=(180, 190, 200), width=2)
+        ar_draw.text(
+            (WIDTH - 65, y0 + 55),
+            shape_arabic(label),
+            fill=(45, 55, 72),
+            font=ar_text_font,
+            anchor="rm",
+        )
+        ar_draw.text(
+            (740, y0 + 55),
+            shape_arabic(value),
+            fill=(15, 23, 42),
+            font=ar_text_font,
+            anchor="rm",
+        )
+
+    docs["doc_11_full_arabic_attestation.png"] = ar_image
 
     for filename, img in docs.items():
         img.save(OUTPUT_DIR / filename, format="PNG")

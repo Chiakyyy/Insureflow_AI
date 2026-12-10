@@ -83,5 +83,16 @@
     "year": 2020,
     "vin": "WVWZZZAUZLP009988",
     "expected_fallback": "manual_completion"
+  },
+  "doc_11_full_arabic_attestation.png": {
+    "document_type": "attestation",
+    "policy_number": "POL-AR-2026-901",
+    "start_date": "2026-04-01",
+    "end_date": "2027-03-31",
+    "arabic_manual_fields": {
+      "insurer_name": "وفاء للتأمين (تجريبي)",
+      "plate_number": "14520-أ-26"
+    },
+    "expected_fallback": "latin_only_manual_arabic_completion"
   }
 }

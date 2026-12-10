@@ -92,7 +92,11 @@ class OcrExtractionService {
         );
       }
 
-      return parseRawText(rawText, documentType: documentType);
+      return parseRawText(
+        rawText,
+        documentType: documentType,
+        recognizedText: recognized,
+      );
     } catch (_) {
       return OcrExtractionResult(
         documentType: documentType,
@@ -109,11 +113,12 @@ class OcrExtractionService {
   static OcrExtractionResult parseRawText(
     String rawText, {
     required String documentType,
+    RecognizedText? recognizedText,
   }) {
     if (documentType == 'carte_grise') {
       return _parseCarteGrise(rawText);
     }
-    return _parseAttestation(rawText);
+    return _parseAttestation(rawText, recognizedText: recognizedText);
   }
 
   // Extracts plate number, vin, year, brand, and model from carte grise text.
@@ -164,7 +169,10 @@ class OcrExtractionService {
   }
 
   // Extracts insurer name, policy reference, and dates from attestation text.
-  static OcrExtractionResult _parseAttestation(String rawText) {
+  static OcrExtractionResult _parseAttestation(
+    String rawText, {
+    RecognizedText? recognizedText,
+  }) {
     String? insurerName;
     for (final candidate in _knownInsurers) {
       if (RegExp('\\b${RegExp.escape(candidate)}\\b', caseSensitive: false)
@@ -174,10 +182,10 @@ class OcrExtractionService {
       }
     }
 
-    final policyMatch = RegExp(
-      r'(?:police|contrat|n°|ref)\s*[:#-]?\s*([A-Z0-9/-]{5,24})',
-      caseSensitive: false,
-    ).firstMatch(rawText);
+    final policyNumber = (recognizedText != null
+            ? _extractPolicyNumberSpatial(recognizedText)
+            : null) ??
+        _extractPolicyNumber(rawText);
 
     final dates = _extractDates(rawText);
     final startDate = dates.isNotEmpty ? dates.first : null;
@@ -187,10 +195,134 @@ class OcrExtractionService {
       documentType: 'attestation',
       rawText: rawText,
       insurerName: insurerName,
-      policyNumber: policyMatch?.group(1)?.toUpperCase(),
+      policyNumber: policyNumber,
       startDate: startDate,
       endDate: endDate,
     );
+  }
+
+  // Matches policy number using ml kit bounding boxes for two-column tables.
+  static String? _extractPolicyNumberSpatial(RecognizedText recognizedText) {
+    final labelRegex = RegExp(
+      r"(?:num[eé]ro\s+de\s+police|n[°o]\s*(?:de\s+)?(?:police|contrat)|"
+      r"r[eé]f(?:[eé]rence)?\.?\s*police|police\s+d['’]assurance|"
+      r"police\s*(?:n[°o]|num)?|contrat\s*n[°o]|r[eé]f\.?)",
+      caseSensitive: false,
+    );
+    final tokenRegex = RegExp(r'^[:\-\s]*([A-Z0-9][A-Z0-9/\-]{3,24})');
+    final allLines = <TextLine>[
+      for (final block in recognizedText.blocks) ...block.lines,
+    ];
+
+    for (final labelLine in allLines) {
+      final labelMatch = labelRegex.firstMatch(labelLine.text);
+      if (labelMatch == null) {
+        continue;
+      }
+
+      final remainder = labelLine.text.substring(labelMatch.end).trim();
+      final sameLineMatch = tokenRegex.firstMatch(remainder);
+      if (sameLineMatch != null) {
+        final candidate = sameLineMatch.group(1)!.toUpperCase();
+        if (_isValidPolicyCandidate(candidate)) {
+          return candidate;
+        }
+      }
+
+      final labelBox = labelLine.boundingBox;
+      for (final candidateLine in allLines) {
+        if (identical(candidateLine, labelLine)) {
+          continue;
+        }
+        final box = candidateLine.boundingBox;
+        final isToRight = box.left >= labelBox.left;
+        final isAlignedY =
+            (box.center.dy - labelBox.center.dy).abs() <= labelBox.height * 1.2;
+        if (!isToRight || !isAlignedY) {
+          continue;
+        }
+
+        final rightMatch = tokenRegex.firstMatch(candidateLine.text.trim());
+        if (rightMatch != null) {
+          final candidate = rightMatch.group(1)!.toUpperCase();
+          if (_isValidPolicyCandidate(candidate)) {
+            return candidate;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // Extracts a policy reference from same-line, next-line, or standalone codes.
+  static String? _extractPolicyNumber(String rawText) {
+    final labelRegex = RegExp(
+      r"(?:num[eé]ro\s+de\s+police|n[°o]\s*(?:de\s+)?(?:police|contrat)|"
+      r"r[eé]f(?:[eé]rence)?\.?\s*police|police\s+d['’]assurance|"
+      r"police\s*(?:n[°o]|num)?|contrat\s*n[°o]|r[eé]f\.?)",
+      caseSensitive: false,
+    );
+    final tokenRegex = RegExp(r'^[:\-\s]*([A-Z0-9][A-Z0-9/\-]{3,24})');
+    final lines = rawText
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final labelMatch = labelRegex.firstMatch(line);
+      if (labelMatch == null) {
+        continue;
+      }
+
+      final remainder = line.substring(labelMatch.end).trim();
+      final sameLineMatch = tokenRegex.firstMatch(remainder);
+      if (sameLineMatch != null) {
+        final candidate = sameLineMatch.group(1)!.toUpperCase();
+        if (_isValidPolicyCandidate(candidate)) {
+          return candidate;
+        }
+      }
+
+      if (i + 1 < lines.length) {
+        final nextLineMatch = tokenRegex.firstMatch(lines[i + 1]);
+        if (nextLineMatch != null) {
+          final candidate = nextLineMatch.group(1)!.toUpperCase();
+          if (_isValidPolicyCandidate(candidate)) {
+            return candidate;
+          }
+        }
+      }
+    }
+
+    final standaloneRegex =
+        RegExp(r'\b([A-Z]{2,6}[-/]\d{2,6}(?:[-/][A-Z0-9]{1,8})*)\b');
+    for (final line in lines) {
+      for (final match in standaloneRegex.allMatches(line.toUpperCase())) {
+        final candidate = match.group(1)!;
+        if (_isValidPolicyCandidate(candidate)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Validates that a candidate policy reference is not a word, date, or plate.
+  static bool _isValidPolicyCandidate(String candidate) {
+    if (!RegExp(r'\d').hasMatch(candidate)) {
+      return false;
+    }
+    if (RegExp(r'^\d{2}[/-]\d{2}[/-]\d{4}$').hasMatch(candidate) ||
+        RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(candidate)) {
+      return false;
+    }
+    if (RegExp(r'^\d{1,5}[-\s]?[A-Z]{1,3}[-\s]?\d{1,2}$')
+        .hasMatch(candidate)) {
+      return false;
+    }
+    return true;
   }
 
   // Extracts chronological dates formatted as dd/mm/yyyy, dd-mm-yyyy, or yyyy-mm-dd.
