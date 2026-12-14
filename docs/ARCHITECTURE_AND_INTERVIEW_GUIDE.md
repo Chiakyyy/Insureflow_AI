@@ -245,3 +245,29 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Que se passe-t-il si l'utilisateur est hors ligne ou refuse le consentement IA ?**  
 **R :** `InternetCheckService` détecte l'absence de réseau en `<= 1.5s`, et chaque parcours (OCR local, rédaction du sinistre, lecture du contrat) reste 100 % fonctionnel sans IA.
+
+---
+
+## Phase P8 — Back-office web, RBAC, concurrence optimiste et accès privé aux fichiers
+
+### 1. RBAC double surface et isolation horizontale
+
+- Le blocage des comptes `assure` dans React (`ProtectedRoute`) est un garde d'interface ; la véritable barrière réside dans PostgreSQL RLS (`assigned_handler_id = auth.uid()` pour `gestionnaire`, accès complet pour `admin`) et dans les Edge Functions (`assign-claim`, `transition-claim-status`).
+- Un gestionnaire non assigné ne peut ni lire ni modifier un dossier même via des appels API forgés.
+
+### 2. Concurrence optimiste (`expected_status` → `409 Conflict`)
+
+- `ClaimDetailPage` envoie systématiquement `expected_status: claim.status` lors d'une transition.
+- Si un autre utilisateur a modifié le statut entre-temps, `transition-claim-status` retourne HTTP `409 Conflict` et l'interface affiche un bandeau explicite avec un bouton `Recharger le dossier` sans écraser les données concurrentes.
+
+### 3. Piste d'audit et cloisonnement confidentiel
+
+- `claim_internal_notes` et `claim_expertises` sont strictement réservées au personnel habilité (aucune politique RLS pour les assurés), tandis que `initial_narrative` reste immuable.
+
+### 4. Banque de Q&A d'entretien (Phase P8)
+
+**Q : Comment prévenir les failles IDOR dans un back-office multi-gestionnaires ?**  
+**R :** En appliquant le scoping `assigned_handler_id = auth.uid()` directement dans les politiques RLS PostgreSQL et dans l'Edge Function `transition-claim-status`, plutôt que de filtrer uniquement côté React.
+
+**Q : Pourquoi utiliser des URL signées de 5 minutes pour les pièces jointes ?**  
+**R :** Les buckets `claim-attachments` et `policy-documents` restent privés (`public = false`) ; `createSignedUrl(path, 300)` délivre un accès temporaire après vérification des droits RLS.
