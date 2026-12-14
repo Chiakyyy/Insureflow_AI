@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'policies_repository.dart';
 import 'policy_models.dart';
 import 'policy_status_helper.dart';
+import '../claims/offline/offline_drafts_db.dart';
 
 // Displays the paginated list of active or archived insurance contracts.
 class ContractsListScreen extends ConsumerStatefulWidget {
@@ -21,6 +22,7 @@ class _ContractsListScreenState extends ConsumerState<ContractsListScreen> {
   bool _isLoading = true;
   bool _isLoadingMore = false;
   bool _hasMore = true;
+  bool _usingOfflineCache = false;
   int _currentPage = 0;
   String? _errorMessage;
   List<PolicyModel> _policies = [];
@@ -41,18 +43,31 @@ class _ContractsListScreenState extends ConsumerState<ContractsListScreen> {
     });
 
     try {
-      final items = await ref
-          .read(policiesRepositoryProvider)
-          .fetchPoliciesPage(
-            archived: _showArchived,
-            page: 0,
-            pageSize: _pageSize,
-          );
-      if (mounted) {
-        setState(() {
-          _policies = items;
-          _hasMore = items.length == _pageSize;
-        });
+      final repo = ref.read(policiesRepositoryProvider);
+      if (!_showArchived) {
+        final result = await repo.fetchActivePoliciesWithOfflineFallback();
+        ref.invalidate(sqliteDiagnosticsProvider);
+        if (mounted) {
+          setState(() {
+            _policies = result.policies;
+            _usingOfflineCache = result.fromOfflineCache;
+            _hasMore = !result.fromOfflineCache &&
+                result.policies.length == _pageSize;
+          });
+        }
+      } else {
+        final items = await repo.fetchPoliciesPage(
+          archived: true,
+          page: 0,
+          pageSize: _pageSize,
+        );
+        if (mounted) {
+          setState(() {
+            _policies = items;
+            _usingOfflineCache = false;
+            _hasMore = items.length == _pageSize;
+          });
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -151,6 +166,16 @@ class _ContractsListScreenState extends ConsumerState<ContractsListScreen> {
               style: TextStyle(fontSize: 12, color: Colors.black54),
             ),
           ),
+          if (_usingOfflineCache)
+            Container(
+              width: double.infinity,
+              color: Colors.amber.shade50,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: const Text(
+                'Mode hors ligne : affichage des contrats enregistrés localement.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
           Expanded(child: _buildBody()),
         ],
       ),

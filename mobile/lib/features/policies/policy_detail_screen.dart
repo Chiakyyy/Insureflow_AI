@@ -6,6 +6,8 @@ import 'policies_repository.dart';
 import 'policy_document_service.dart';
 import 'policy_models.dart';
 import 'policy_status_helper.dart';
+import '../ai/services/ai_assistant_service.dart';
+import '../ai/widgets/ai_consent_sheet.dart';
 import '../notifications/services/expiry_reminder_service.dart';
 import '../scanner/screens/document_capture_screen.dart';
 import '../scanner/screens/ocr_verification_screen.dart';
@@ -162,6 +164,104 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
     }
   }
 
+  // Calls optional server ai to explain declared policy coverages.
+  Future<void> _explainWarrantyWithAi(PolicyModel policy) async {
+    if (_isBusy) {
+      return;
+    }
+    final consented = await showAiConsentSheet(context, ref);
+    if (!consented || !mounted) {
+      return;
+    }
+
+    setState(() => _isBusy = true);
+    try {
+      final result =
+          await ref.read(aiAssistantServiceProvider).invokeAiFunction(
+        'ai-explain-warranty',
+        {
+          'policy_id': policy.id,
+          'coverages': policy.coverages,
+          'deductible_amount': policy.deductibleAmount,
+          'consent_accepted': true,
+          'idempotency_key': AiAssistantService.newIdempotencyKey(),
+        },
+      );
+      ref.invalidate(aiQuotaProvider);
+      if (!mounted) {
+        return;
+      }
+
+      final summary = (result['summary'] as String?) ?? '';
+      final clauses = (result['clauses'] as List<dynamic>?) ?? const [];
+
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Explication pédagogique des garanties',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'Explication pédagogique indicative — ne confirme aucune prise en charge réelle.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(summary),
+                  const SizedBox(height: 12),
+                  ...clauses.map((raw) {
+                    final clause = Map<String, dynamic>.from(raw as Map);
+                    return Card(
+                      child: ListTile(
+                        title: Text(clause['title']?.toString() ?? ''),
+                        subtitle: Text(
+                          '${clause['plain_explanation'] ?? ''}\n'
+                          'Exclusions courantes : ${clause['common_exclusions_note'] ?? ''}',
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is StateError
+                  ? error.message
+                  : 'Assistant IA indisponible.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final detailAsync = ref.watch(policyDetailProvider(widget.policyId));
@@ -236,6 +336,16 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
                 children: policy.coverages
                     .map((c) => Chip(label: Text(c)))
                     .toList(),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed:
+                      _isBusy ? null : () => _explainWarrantyWithAi(policy),
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                  label: const Text('Expliquer mes garanties (IA)'),
+                ),
               ),
               if (policy.vehicle != null) ...[
                 const SizedBox(height: 16),

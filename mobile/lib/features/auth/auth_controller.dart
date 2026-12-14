@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../ai/services/ai_assistant_service.dart';
 import '../claims/claims_repository.dart';
 import '../policies/policies_repository.dart';
 import '../profile/profile_model.dart';
@@ -63,6 +64,8 @@ class AuthController extends Notifier<AuthState> {
       ref.invalidate(activeVehiclesProvider);
       ref.invalidate(homePolicyAlertsProvider);
       ref.invalidate(homeClaimsSummaryProvider);
+    ref.invalidate(aiQuotaProvider);
+      ref.invalidate(aiQuotaProvider);
       state = const AuthState(status: AuthStatus.unauthenticated);
       return;
     }
@@ -93,6 +96,7 @@ class AuthController extends Notifier<AuthState> {
     ref.invalidate(activeVehiclesProvider);
     ref.invalidate(homePolicyAlertsProvider);
     ref.invalidate(homeClaimsSummaryProvider);
+    ref.invalidate(aiQuotaProvider);
     state = const AuthState(status: AuthStatus.unauthenticated);
   }
 

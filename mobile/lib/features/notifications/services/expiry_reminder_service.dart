@@ -153,6 +153,34 @@ class ExpiryReminderService {
     await _plugin.cancelAll();
   }
 
+  // Fires a high-importance test notification after five seconds.
+  Future<bool> scheduleTestNotificationInFiveSeconds() async {
+    final granted = await requestPermissionIfNeeded();
+    if (!granted) {
+      return false;
+    }
+
+    Future.delayed(const Duration(seconds: 5), () async {
+      const details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'insureflow_expiry_test',
+          'Test de rappels',
+          channelDescription: 'Canal de test pour les notifications locales.',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      );
+      await _plugin.show(
+        id: 999001,
+        title: 'InsureFlow AI — Test',
+        body: 'Rappel indicatif (Test) : votre contrat expire prochainement.',
+        notificationDetails: details,
+      );
+    });
+    return true;
+  }
+
   // Derives a deterministic positive integer id from policy id and offset.
   int _notificationId(String policyId, int offsetDays) {
     return (policyId.hashCode ^ offsetDays).abs() & 0x7FFFFFFF;

@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/network/internet_check_service.dart';
+import '../../ai/services/ai_assistant_service.dart';
+import '../../ai/widgets/ai_consent_sheet.dart';
 import '../../policies/policies_repository.dart';
 import '../../policies/policy_document_service.dart';
 import '../../policies/policy_models.dart';
@@ -79,6 +81,7 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
 
   bool _confirmedAccuracy = false;
   bool _isSubmitting = false;
+  bool _isAiLoading = false;
   String? _errorMessage;
   late final String _draftId =
       widget.initialDraftId ?? 'drf_${DateTime.now().microsecondsSinceEpoch}';
@@ -604,6 +607,114 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
     }
   }
 
+  // Calls optional server ai to reformulate the draft narrative before submit.
+  Future<void> _reformulateWithAi() async {
+    final original = _narrativeController.text.trim();
+    if (original.length < 15 || _isAiLoading) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Saisissez au moins 15 caractères avant de demander une reformulation.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final consented = await showAiConsentSheet(context, ref);
+    if (!consented || !mounted) {
+      return;
+    }
+
+    setState(() => _isAiLoading = true);
+    try {
+      final result =
+          await ref.read(aiAssistantServiceProvider).invokeAiFunction(
+        'ai-reformulate-narrative',
+        {
+          'narrative': original,
+          'claim_type': _claimType,
+          'consent_accepted': true,
+          'idempotency_key': AiAssistantService.newIdempotencyKey(),
+        },
+      );
+      ref.invalidate(aiQuotaProvider);
+      if (!mounted) {
+        return;
+      }
+
+      final proposed = (result['reformulated_narrative'] as String?) ?? '';
+      final disclaimer = (result['disclaimer'] as String?) ??
+          'Suggestion indicative sans valeur contractuelle.';
+      if (proposed.isEmpty) {
+        return;
+      }
+
+      final accept = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Proposition de reformulation (IA)'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Récit original :',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(original),
+                const SizedBox(height: 12),
+                const Text(
+                  'Proposition reformulée :',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(proposed),
+                const SizedBox(height: 12),
+                Text(
+                  disclaimer,
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Conserver mon récit original'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Utiliser la proposition'),
+            ),
+          ],
+        ),
+      );
+
+      if (accept == true && mounted) {
+        setState(() {
+          _narrativeController.text = proposed;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is StateError
+                  ? error.message
+                  : 'Assistant IA indisponible.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isAiLoading = false);
+      }
+    }
+  }
+
   // Advances to the next wizard step after validating the current step.
   void _nextStep() {
     setState(() {
@@ -1021,6 +1132,19 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
             border: OutlineInputBorder(),
           ),
         ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: _isAiLoading ? null : _reformulateWithAi,
+            icon: const Icon(Icons.auto_awesome_outlined),
+            label: Text(
+              _isAiLoading
+                  ? 'Reformulation...'
+                  : 'Reformuler mon récit (IA)',
+            ),
+          ),
+        ),
         const SizedBox(height: 12),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -1226,13 +1350,15 @@ class _ClaimWizardScreenState extends ConsumerState<ClaimWizardScreen> {
         Text('Lieu : ${_locationController.text.trim()}'),
         Text('Pièces jointes : ${_attachments.length} / 5'),
         const SizedBox(height: 12),
-        const Card(
+        Card(
           child: ListTile(
-            leading: Icon(Icons.auto_awesome_outlined),
-            title: Text('Reformulation IA du récit (Phase P7)'),
-            subtitle: Text(
-              'Disponible ultérieurement pour structurer votre récit avant envoi.',
+            leading: const Icon(Icons.auto_awesome_outlined),
+            title: const Text('Reformuler mon récit (IA)'),
+            subtitle: const Text(
+              'Assistance optionnelle pour structurer votre récit avant envoi.',
             ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _isAiLoading ? null : _reformulateWithAi,
           ),
         ),
       ],

@@ -23,41 +23,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   String? _hydratedProfileId;
   bool _isSaving = false;
   String? _feedbackMessage;
-  int _cachedPoliciesCount = 0;
-  int _localDraftsCount = 0;
-  String? _sqliteError;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshSqliteDiagnostics();
-  }
-
-  // Loads local sqlite row counts and error state for diagnostics.
-  Future<void> _refreshSqliteDiagnostics() async {
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) {
-      return;
-    }
-    final db = ref.read(offlineDraftsDbProvider);
-    try {
-      final cached = await db.getCachedPolicies(user.id);
-      final drafts = await db.fetchDrafts(user.id);
-      if (mounted) {
-        setState(() {
-          _cachedPoliciesCount = cached.length;
-          _localDraftsCount = drafts.length;
-          _sqliteError = db.lastError;
-        });
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _sqliteError = db.lastError ?? error.toString();
-        });
-      }
-    }
-  }
 
   @override
   void dispose() {
@@ -167,6 +132,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final profileAsync = ref.watch(currentProfileProvider);
     final remindersEnabled = ref.watch(expiryRemindersEnabledProvider);
+    final diagnosticsAsync = ref.watch(sqliteDiagnosticsProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profil')),
@@ -302,6 +268,30 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             }
                           },
                         ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final ok = await ref
+                                  .read(expiryReminderServiceProvider)
+                                  .scheduleTestNotificationInFiveSeconds();
+                              if (!context.mounted) {
+                                return;
+                              }
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    ok
+                                        ? 'Notification de test programmée dans 5 secondes.'
+                                        : 'Permission de notification refusée par le système.',
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.notifications_active_outlined),
+                            label: const Text('Tester une notification (5 s)'),
+                          ),
+                        ),
                         const SizedBox(height: 16),
                         Card(
                           child: Padding(
@@ -320,20 +310,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       ),
                                     ),
                                     TextButton(
-                                      onPressed: _refreshSqliteDiagnostics,
+                                      onPressed: () => ref.invalidate(
+                                        sqliteDiagnosticsProvider,
+                                      ),
                                       child: const Text('Actualiser'),
                                     ),
                                   ],
                                 ),
-                                Text(
-                                  _sqliteError == null
-                                      ? 'Statut : Initialisé'
-                                      : 'Erreur : $_sqliteError',
+                                diagnosticsAsync.when(
+                                  loading: () => const Text('Chargement...'),
+                                  error: (err, _) => Text('Erreur : $err'),
+                                  data: (diag) => Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        diag.lastError == null
+                                            ? 'Statut : Initialisé'
+                                            : 'Erreur : ${diag.lastError}',
+                                      ),
+                                      Text(
+                                        'Compte : ${(Supabase.instance.client.auth.currentUser?.id ?? 'aucun').substring(0, (Supabase.instance.client.auth.currentUser?.id.length ?? 0) >= 8 ? 8 : (Supabase.instance.client.auth.currentUser?.id.length ?? 0))}',
+                                      ),
+                                      Text(
+                                        'Contrats en cache : ${diag.cachedPoliciesCount}',
+                                      ),
+                                      Text(
+                                        'Brouillons locaux : ${diag.localDraftsCount}',
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                Text(
-                                  'Contrats en cache : $_cachedPoliciesCount',
-                                ),
-                                Text('Brouillons locaux : $_localDraftsCount'),
                               ],
                             ),
                           ),

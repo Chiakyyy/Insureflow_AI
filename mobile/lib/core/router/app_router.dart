@@ -17,13 +17,29 @@ import '../../features/policies/policy_detail_screen.dart';
 import '../../features/policies/policy_form_screen.dart';
 import '../../features/profile/profile_screen.dart';
 
+// Distinct navigator keys prevent duplicate key reservations across branches.
+final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
+final _accueilNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'accueil');
+final _contratsNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'contrats');
+final _sinistresNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'sinistres');
+final _assistanceNavigatorKey =
+    GlobalKey<NavigatorState>(debugLabel: 'assistance');
+final _profilNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'profil');
+
 // Provides the application router with auth guards and five-tab navigation.
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final authState = ref.watch(authControllerProvider);
+  final authNotifier = ValueNotifier<int>(0);
+  ref.listen(authControllerProvider, (_, __) {
+    authNotifier.value += 1;
+  });
+  ref.onDispose(authNotifier.dispose);
 
   return GoRouter(
+    navigatorKey: _rootNavigatorKey,
     initialLocation: '/accueil',
+    refreshListenable: authNotifier,
     redirect: (context, state) {
+      final authState = ref.read(authControllerProvider);
       final location = state.matchedLocation;
       final isAuthRoute = location == '/login' ||
           location == '/register' ||
@@ -66,6 +82,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/notifications',
+        parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const NotificationCenterScreen(),
       ),
       StatefulShellRoute.indexedStack(
@@ -74,6 +91,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
         branches: [
           StatefulShellBranch(
+            navigatorKey: _accueilNavigatorKey,
             routes: [
               GoRoute(
                 path: '/accueil',
@@ -82,6 +100,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            navigatorKey: _contratsNavigatorKey,
             routes: [
               GoRoute(
                 path: '/contrats',
@@ -110,6 +129,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            navigatorKey: _sinistresNavigatorKey,
             routes: [
               GoRoute(
                 path: '/sinistres',
@@ -133,6 +153,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            navigatorKey: _assistanceNavigatorKey,
             routes: [
               GoRoute(
                 path: '/assistance',
@@ -141,6 +162,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(
+            navigatorKey: _profilNavigatorKey,
             routes: [
               GoRoute(
                 path: '/profil',

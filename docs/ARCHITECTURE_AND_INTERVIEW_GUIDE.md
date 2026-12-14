@@ -214,3 +214,34 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 - Plutôt que d'attendre qu'une requête HTTP Supabase expire (10 à 30 secondes) sur un réseau cellulaire dégradé, `InternetCheckService.hasInternetAccess()` exécute une résolution DNS bornée à `1500 ms` (`InternetAddress.lookup`) vers l'hôte configuré avant d'appeler Supabase.
 - Si la sonde échoue, l'écran bascule instantanément sur `cached_policies` ou sauvegarde le brouillon localement sans bloquer l'interface.
+
+---
+
+## Phase P7 — IA serveur optionnelle, masquage PII et défense contre l'injection de prompt
+
+### 1. Architecture BFF et fournisseur interchangeable (`AIProvider`)
+
+- `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID` résident exclusivement dans les Edge Functions Supabase (`CloudflareWorkersAIProvider`) et ne touchent jamais l'APK ni le bundle web.
+- L'interface `AIProvider` + `AI_MODEL` découple la logique métier du modèle (`@cf/meta/llama-3.1-8b-instruct`), permettant de changer de fournisseur sans modifier Flutter.
+
+### 2. Minimisation des données et masquage PII (`redaction.ts`)
+
+- Avant tout appel externe, `redactSensitiveText` masque les e-mails (`[EMAIL]`), téléphones (`[TELEPHONE]`), CIN (`[CIN]`) et lignes nominatives (`[DONNEE_MASQUEE]`), et tronque à `4000` caractères.
+- `public.ai_usage_logs` ne stocke que des métadonnées (`feature`, `status`, `duration_ms`, `usage_date`) et jamais le texte brut ni les réponses IA.
+
+### 3. Défense contre l'injection de prompt et validation Zod
+
+- Les entrées utilisateur sont encadrées par des balises XML explicites (`<untrusted_ocr_text>`, `<untrusted_narrative>`, `<untrusted_policy_clauses>`).
+- `parseAiJsonPayload` gère les réponses déjà parsées en objet JS par Cloudflare Workers AI (évitant `"[object Object]" is not valid JSON`) avant validation stricte par `npm:zod`.
+
+### 4. Quotas atomiques (`3/jour` utilisateur, `20/jour` global)
+
+- `reserveAiQuota` nettoie les lignes `'pending'` > 60s, vérifie `ENABLE_AI_QUOTA`, applique `UNIQUE (user_id, feature, idempotency_key)` (`409` en cas de doublon), et marque les échecs `'failed'` pour ne pas consommer le quota sur erreur.
+
+### 5. Banque de Q&A d'entretien (Phase P7)
+
+**Q : Comment éviter qu'un utilisateur ne contourne le prompt système via le récit d'un sinistre ?**  
+**R :** En isolant le texte dans `<untrusted_narrative>`, en instruisant le modèle d'ignorer toute directive interne, en utilisant une température basse (`0.1`–`0.2`) et en validant la sortie avec un schéma Zod strict qui n'autorise aucun champ de décision.
+
+**Q : Que se passe-t-il si l'utilisateur est hors ligne ou refuse le consentement IA ?**  
+**R :** `InternetCheckService` détecte l'absence de réseau en `<= 1.5s`, et chaque parcours (OCR local, rédaction du sinistre, lecture du contrat) reste 100 % fonctionnel sans IA.

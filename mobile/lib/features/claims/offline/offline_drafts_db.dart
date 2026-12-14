@@ -5,12 +5,32 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../policies/policy_models.dart';
 
 // Provides the per-account local sqlite database for drafts and read states.
 final offlineDraftsDbProvider = Provider<OfflineDraftsDb>((ref) {
   return OfflineDraftsDb();
 });
+
+// Loads local sqlite diagnostic counts for the current authenticated user.
+final sqliteDiagnosticsProvider = FutureProvider<
+    ({int cachedPoliciesCount, int localDraftsCount, String? lastError})>(
+  (ref) async {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) {
+      return (cachedPoliciesCount: 0, localDraftsCount: 0, lastError: null);
+    }
+    final db = ref.read(offlineDraftsDbProvider);
+    final cached = await db.getCachedPolicies(user.id);
+    final drafts = await db.fetchDrafts(user.id);
+    return (
+      cachedPoliciesCount: cached.length,
+      localDraftsCount: drafts.length,
+      lastError: db.lastError,
+    );
+  },
+);
 
 // Represents a local claim draft attachment stored in private app support.
 class OfflineDraftAttachment {

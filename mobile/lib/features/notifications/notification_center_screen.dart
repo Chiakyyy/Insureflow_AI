@@ -73,11 +73,44 @@ final inAppNotificationsProvider =
 });
 
 // Displays the policyholder in-app notification center.
-class NotificationCenterScreen extends ConsumerWidget {
+class NotificationCenterScreen extends ConsumerStatefulWidget {
   const NotificationCenterScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationCenterScreen> createState() =>
+      _NotificationCenterScreenState();
+}
+
+class _NotificationCenterScreenState
+    extends ConsumerState<NotificationCenterScreen> {
+  bool _isNavigating = false;
+
+  // Marks the tapped notification read and switches to the claim detail tab.
+  Future<void> _onNotificationTap(InAppNotificationItem item) async {
+    if (_isNavigating) {
+      return;
+    }
+    _isNavigating = true;
+
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null && !item.isRead) {
+        await ref
+            .read(offlineDraftsDbProvider)
+            .markNotificationsRead(user.id, [item.id]);
+        ref.invalidate(inAppNotificationsProvider);
+      }
+      if (!mounted) {
+        return;
+      }
+      context.go('/sinistres/${item.claimId}');
+    } finally {
+      _isNavigating = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final notificationsAsync = ref.watch(inAppNotificationsProvider);
 
     return Scaffold(
@@ -138,18 +171,7 @@ class NotificationCenterScreen extends ConsumerWidget {
                   title: Text(item.title),
                   subtitle: Text(item.subtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    final user = Supabase.instance.client.auth.currentUser;
-                    if (user != null && !item.isRead) {
-                      await ref
-                          .read(offlineDraftsDbProvider)
-                          .markNotificationsRead(user.id, [item.id]);
-                      ref.invalidate(inAppNotificationsProvider);
-                    }
-                    if (context.mounted) {
-                      context.push('/sinistres/${item.claimId}');
-                    }
-                  },
+                  onTap: () => _onNotificationTap(item),
                 ),
               );
             },

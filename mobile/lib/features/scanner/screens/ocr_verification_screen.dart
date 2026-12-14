@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../ai/services/ai_assistant_service.dart';
+import '../../ai/widgets/ai_consent_sheet.dart';
 import '../services/ocr_extraction_service.dart';
 import '../services/scanner_image_service.dart';
 
@@ -37,7 +40,7 @@ class ConfirmedScanData {
 }
 
 // Displays the scanned document side-by-side with an editable verification form.
-class OcrVerificationScreen extends StatefulWidget {
+class OcrVerificationScreen extends ConsumerStatefulWidget {
   const OcrVerificationScreen({
     super.key,
     required this.preparedImages,
@@ -48,10 +51,12 @@ class OcrVerificationScreen extends StatefulWidget {
   final OcrExtractionResult extractionResult;
 
   @override
-  State<OcrVerificationScreen> createState() => _OcrVerificationScreenState();
+  ConsumerState<OcrVerificationScreen> createState() =>
+      _OcrVerificationScreenState();
 }
 
-class _OcrVerificationScreenState extends State<OcrVerificationScreen> {
+class _OcrVerificationScreenState extends ConsumerState<OcrVerificationScreen> {
+  bool _isAiLoading = false;
   final _plateController = TextEditingController();
   final _vinController = TextEditingController();
   final _yearController = TextEditingController();
@@ -134,6 +139,90 @@ class _OcrVerificationScreenState extends State<OcrVerificationScreen> {
   String? _emptyToNull(String value) {
     final trimmed = value.trim();
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  // Calls optional server ai to structure redacted latin ocr text.
+  Future<void> _structureWithAi() async {
+    if (_isAiLoading || widget.extractionResult.rawText.trim().isEmpty) {
+      return;
+    }
+    final consented = await showAiConsentSheet(context, ref);
+    if (!consented || !mounted) {
+      return;
+    }
+
+    setState(() => _isAiLoading = true);
+    try {
+      final result =
+          await ref.read(aiAssistantServiceProvider).invokeAiFunction(
+        'ai-structure-ocr',
+        {
+          'raw_text': widget.extractionResult.rawText,
+          'document_type': widget.extractionResult.documentType,
+          'consent_accepted': true,
+          'idempotency_key': AiAssistantService.newIdempotencyKey(),
+        },
+      );
+      ref.invalidate(aiQuotaProvider);
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        if (_plateController.text.trim().isEmpty &&
+            result['immatriculation'] != null) {
+          _plateController.text = result['immatriculation'].toString();
+        }
+        if (_brandController.text.trim().isEmpty && result['marque'] != null) {
+          _brandController.text = result['marque'].toString();
+        }
+        if (_modelController.text.trim().isEmpty && result['modele'] != null) {
+          _modelController.text = result['modele'].toString();
+        }
+        if (_yearController.text.trim().isEmpty && result['annee'] != null) {
+          _yearController.text = result['annee'].toString();
+        }
+        if (_vinController.text.trim().isEmpty && result['vin'] != null) {
+          _vinController.text = result['vin'].toString();
+        }
+        if (_insurerController.text.trim().isEmpty &&
+            result['compagnie'] != null) {
+          _insurerController.text = result['compagnie'].toString();
+        }
+        if (_policyNumberController.text.trim().isEmpty &&
+            result['numero_police'] != null) {
+          _policyNumberController.text = result['numero_police'].toString();
+        }
+        if (_startDate == null && result['date_debut'] != null) {
+          _startDate = DateTime.tryParse(result['date_debut'].toString());
+        }
+        if (_endDate == null && result['date_fin'] != null) {
+          _endDate = DateTime.tryParse(result['date_fin'].toString());
+        }
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Champs vides complétés par suggestion IA.'),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is StateError
+                  ? error.message
+                  : 'Assistant IA indisponible.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isAiLoading = false);
+      }
+    }
   }
 
   @override
@@ -262,6 +351,16 @@ class _OcrVerificationScreenState extends State<OcrVerificationScreen> {
             ],
           ),
         const SizedBox(height: 16),
+        if (widget.extractionResult.rawText.trim().isNotEmpty) ...[
+          OutlinedButton.icon(
+            onPressed: _isAiLoading ? null : _structureWithAi,
+            icon: const Icon(Icons.auto_awesome_outlined),
+            label: Text(
+              _isAiLoading ? 'Analyse IA...' : 'Structurer avec l’IA',
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         FilledButton.icon(
           onPressed: _confirm,
           icon: const Icon(Icons.check),
