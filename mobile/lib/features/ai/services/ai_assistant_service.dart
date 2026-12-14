@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/network/internet_check_service.dart';
@@ -71,8 +72,13 @@ class AiAssistantService {
       throw StateError('Réponse IA invalide.');
     } on FunctionException catch (error) {
       final details = error.details;
-      if (details is Map && details['error'] != null) {
-        throw StateError(details['error'].toString());
+      if (details is Map) {
+        if (details['code'] != null) {
+          debugPrint('AI function error code: ${details['code']}');
+        }
+        if (details['error'] != null) {
+          throw StateError(details['error'].toString());
+        }
       }
       if (details is String && details.isNotEmpty) {
         try {

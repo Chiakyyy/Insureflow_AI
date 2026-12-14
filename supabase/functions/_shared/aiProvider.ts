@@ -37,11 +37,35 @@ export const WarrantyAiSchema = z.object({
     z.object({
       title: z.string(),
       plain_explanation: z.string(),
-      common_exclusions_note: z.string(),
+      common_exclusions_note: z
+        .string()
+        .default(
+          "Sous réserve des exclusions prévues aux conditions générales du contrat.",
+        ),
     }),
   ),
-  disclaimer: z.string(),
+  disclaimer: z
+    .string()
+    .default(
+      "Explication pédagogique indicative — ne confirme aucune prise en charge réelle.",
+    ),
 });
+
+// Represents a typed ai provider error with safe diagnostic code.
+export class AiProviderError extends Error {
+  constructor(
+    public readonly code:
+      | "MISSING_CREDENTIALS"
+      | "CLOUDFLARE_HTTP_ERROR"
+      | "AI_TIMEOUT"
+      | "INVALID_AI_JSON"
+      | "ZOD_VALIDATION_FAILED",
+    message: string,
+    public readonly upstreamStatus?: number,
+  ) {
+    super(message);
+  }
+}
 
 // Defines a swappable ai provider interface for server-side inference.
 export interface AIProvider {
@@ -107,14 +131,17 @@ export class CloudflareWorkersAIProvider implements AIProvider {
     return new CloudflareWorkersAIProvider(accountId, apiToken, model);
   }
 
-  // Sends a chat completion request with a twenty-five-second timeout.
+  // Sends a chat completion request with configurable timeout and token cap.
   private async invokeModel(
     systemPrompt: string,
     userPrompt: string,
     temperature: number,
+    options: { timeoutMs?: number; maxTokens?: number } = {},
   ): Promise<unknown> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25_000);
+    const timeoutMs = options.timeoutMs ?? 25_000;
+    const maxTokens = options.maxTokens ?? 1000;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const response = await fetch(
@@ -131,17 +158,37 @@ export class CloudflareWorkersAIProvider implements AIProvider {
               { role: "user", content: userPrompt },
             ],
             temperature,
+            max_tokens: maxTokens,
           }),
           signal: controller.signal,
         },
       );
 
       if (!response.ok) {
-        throw new Error(`Cloudflare AI HTTP ${response.status}`);
+        throw new AiProviderError(
+          "CLOUDFLARE_HTTP_ERROR",
+          `Cloudflare AI HTTP ${response.status}`,
+          response.status,
+        );
       }
 
       const json = await response.json();
-      return parseAiJsonPayload(json?.result?.response);
+      try {
+        return parseAiJsonPayload(json?.result?.response);
+      } catch (_) {
+        throw new AiProviderError(
+          "INVALID_AI_JSON",
+          "Model did not return valid JSON",
+        );
+      }
+    } catch (error) {
+      if (error instanceof AiProviderError) {
+        throw error;
+      }
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new AiProviderError("AI_TIMEOUT", "Cloudflare AI timed out");
+      }
+      throw new AiProviderError("CLOUDFLARE_HTTP_ERROR", "Cloudflare AI failed");
     } finally {
       clearTimeout(timeoutId);
     }
@@ -196,11 +243,12 @@ export class CloudflareWorkersAIProvider implements AIProvider {
   }): Promise<unknown> {
     const systemPrompt = buildGuardrailedSystemPrompt(
       `Explique de façon pédagogique en français les garanties déclarées et le principe d'une franchise, sans jamais confirmer une prise en charge. ` +
-        `Retourne exactement : {"summary": string, "clauses": [{"title": string, "plain_explanation": string, "common_exclusions_note": string}], "disclaimer": string}`,
+        `Limite chaque explication à 1 ou 2 phrases courtes (maximum 6 clauses). ` +
+        `Retourne exactement ce JSON : {"summary": "...", "clauses": [{"title": "...", "plain_explanation": "...", "common_exclusions_note": "..."}], "disclaimer": "..."}`,
     );
 
     const clauseText =
-      `Garanties : ${params.coverages.join(", ")}. ` +
+      `Garanties : ${params.coverages.join(", ") || "aucune"}. ` +
       `Franchise indicative : ${params.deductibleAmount ?? "non renseignée"}. ` +
       (params.redactedQuestion ? `Question : ${params.redactedQuestion}` : "");
 
@@ -208,8 +256,18 @@ export class CloudflareWorkersAIProvider implements AIProvider {
       systemPrompt,
       wrapUntrustedBlock("untrusted_policy_clauses", clauseText),
       0.2,
+      { timeoutMs: 40_000, maxTokens: 1800 },
     );
 
-    return WarrantyAiSchema.parse(parsed);
+    const validated = WarrantyAiSchema.safeParse(parsed);
+    if (!validated.success) {
+      const paths = validated.error.issues.map((i) => i.path.join("."));
+      console.error(JSON.stringify({ zod_paths: paths }));
+      throw new AiProviderError(
+        "ZOD_VALIDATION_FAILED",
+        "Warranty AI schema validation failed",
+      );
+    }
+    return validated.data;
   }
 }

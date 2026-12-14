@@ -2,7 +2,10 @@ import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
 import { createSupabaseClients } from "../_shared/supabaseClients.ts";
 import { redactSensitiveText } from "../_shared/redaction.ts";
 import { finalizeAiQuota, reserveAiQuota } from "../_shared/aiQuota.ts";
-import { CloudflareWorkersAIProvider } from "../_shared/aiProvider.ts";
+import {
+  AiProviderError,
+  CloudflareWorkersAIProvider,
+} from "../_shared/aiProvider.ts";
 
 // Explains declared policy coverages in plain french without confirming coverage.
 Deno.serve(async (req) => {
@@ -34,14 +37,14 @@ Deno.serve(async (req) => {
 
     const policyId = body.policy_id ? String(body.policy_id) : null;
     const coverages = Array.isArray(body.coverages)
-      ? body.coverages.map((c: unknown) => String(c))
+      ? body.coverages.map((c: unknown) => String(c).trim()).filter(Boolean)
       : [];
     const deductibleAmount =
       typeof body.deductible_amount === "number" ? body.deductible_amount : null;
     const question = body.question ? String(body.question) : "";
     const idempotencyKey = String(body.idempotency_key ?? "").trim();
 
-    if (coverages.length === 0 || !idempotencyKey) {
+    if ((coverages.length === 0 && deductibleAmount === null) || !idempotencyKey) {
       return jsonResponse({ error: "Garanties manquantes." }, 400);
     }
 
@@ -107,16 +110,37 @@ Deno.serve(async (req) => {
       );
 
       return jsonResponse(result);
-    } catch (_) {
+    } catch (error) {
+      const durationMs = Date.now() - startedAt;
+      const errorCode =
+        error instanceof AiProviderError ? error.code : "CLOUDFLARE_HTTP_ERROR";
+      const upstreamStatus =
+        error instanceof AiProviderError ? error.upstreamStatus ?? null : null;
+
+      console.error(
+        JSON.stringify({
+          request_id: requestId,
+          feature: "warranty_explanation",
+          error_code: errorCode,
+          upstream_status: upstreamStatus,
+          duration_ms: durationMs,
+        }),
+      );
+
       await finalizeAiQuota({
         adminClient,
         logId: quota.logId,
         status: "failed",
-        durationMs: Date.now() - startedAt,
+        durationMs,
       });
+
+      const httpStatus = errorCode === "AI_TIMEOUT" ? 504 : 503;
       return jsonResponse(
-        { error: "Le service IA est temporairement indisponible." },
-        503,
+        {
+          error: "Le service IA est temporairement indisponible.",
+          code: errorCode,
+        },
+        httpStatus,
       );
     }
   } catch (_) {
