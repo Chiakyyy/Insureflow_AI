@@ -285,3 +285,19 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 - `claimsRealtimeSyncProvider` écoute les événements Postgres (`claims`, `claim_status_history`, `claim_document_requests`, `claim_attachments`) avec un debounce de `300 ms` et se désabonne proprement à la déconnexion.
 - Un `WidgetsBindingObserver` sur la coquille principale (`_MainShellScaffold`) rafraîchit les providers au retour au premier plan (`AppLifecycleState.resumed`), complété par `RefreshIndicator` sur `Accueil`, `Sinistres`, `Détail sinistre` et `Centre de notifications`.
+
+---
+
+## Phase P9 — Release Engineering, QA et Pitch d'entretien
+
+### 1. Signature Android en CI/CD (`codemagic.yaml`)
+
+- Le keystore `.jks` est encodé en base64 dans `CM_KEYSTORE` (variable secrète Codemagic), décodé à la volée pendant le build et associé à `android/key.properties` généré dynamiquement. Aucune clé de signature n'est jamais commitée dans Git.
+
+### 2. Routage SPA sur CDN (`web/vercel.json`)
+
+- Les routes React Router (`/dossiers/:id`, `/assistance`) nécessitent une réécriture serveur (`"source": "/(.*)", "destination": "/index.html"`) afin qu'un rafraîchissement direct ne renvoie pas HTTP `404` sur Vercel.
+
+### 3. Pitch exécutif (90 secondes)
+
+> « **InsureFlow AI** est un prototype complet d'assurance automobile en monorepo : côté assuré, une application **Flutter** (Riverpod, GoRouter, ML Kit OCR local, carte OpenStreetMap et brouillons SQLite hors ligne) ; côté gestionnaire, un back-office **React + TypeScript** déployé sur Vercel ; et au cœur, **Supabase** (PostgreSQL avec RLS multi-tenant et RBAC sur 12 tables, Storage privé par URL signées, 7 Edge Functions Deno idempotentes et Realtime) enrichi d'une IA optionnelle **Cloudflare Workers AI** protégée par masquage PII, garde-fous anti-injection et quotas atomiques. »

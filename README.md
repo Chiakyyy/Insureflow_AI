@@ -1,8 +1,10 @@
 # InsureFlow AI
 
-> **Documentation technique & préparation d'entretien :** [docs/ARCHITECTURE_AND_INTERVIEW_GUIDE.md](docs/ARCHITECTURE_AND_INTERVIEW_GUIDE.md)
+> **Application de démonstration — données fictives uniquement, sans valeur contractuelle.**  
+> **Documentation technique & préparation d'entretien :** [docs/ARCHITECTURE_AND_INTERVIEW_GUIDE.md](docs/ARCHITECTURE_AND_INTERVIEW_GUIDE.md)  
+> **Rapport QA & livraison :** [docs/DELIVERY_AND_QA_REPORT.md](docs/DELIVERY_AND_QA_REPORT.md)
 
-**InsureFlow AI** est une plateforme de démonstration de déclaration et de gestion de sinistres automobiles (*données fictives uniquement, sans valeur contractuelle*).
+**InsureFlow AI** est une plateforme de démonstration de déclaration et de gestion de sinistres automobiles composée d'une application mobile **Flutter** (assurés), d'un back-office web **React + TypeScript + Vite** (gestionnaires et administrateurs), d'un backend **Supabase** (PostgreSQL + RLS + Storage privé + Edge Functions Deno + Realtime) et d'une assistance IA serveur optionnelle via **Cloudflare Workers AI**.
 
 ---
 
@@ -10,64 +12,78 @@
 
 ```text
 Insureflow_AI/
-├── mobile/          # Application mobile Flutter & Dart (Android APK prioritaire, compatible iOS)
-├── web/             # Back-office de gestion React + TypeScript (Vite)
-├── supabase/        # Migrations PostgreSQL, politiques RLS et Edge Functions
-├── docs/            # Architecture technique et guide d'entretien
-├── codemagic.yaml   # Pipeline CI/CD cloud pour la compilation APK Android
-└── .gitignore       # Règles de sécurité (secrets, clés de signature, builds)
+├── mobile/          # Application mobile Flutter & Dart (Android APK, iOS-compatible)
+├── web/             # Back-office React + TypeScript + Vite (déployé sur Vercel)
+├── supabase/        # Migrations 001..008, seed P9, politiques RLS et 7 Edge Functions
+├── scripts/         # Audit sécurité/RLS (qa-security-audit.mjs) et générateur OCR
+├── docs/            # Architecture, guide d'entretien, rapport QA et jeu de test OCR
+├── codemagic.yaml   # Pipelines CI/CD cloud (debug P0 & release signée P9)
+└── .gitignore       # Règles de sécurité (secrets, keystores, builds)
 ```
 
 ---
 
-## Démarrage rapide (Phase P0)
+## Reproduction complète (sans Docker ni Android Studio)
 
-> Ne jamais commiter de fichiers `.env`, `env.json`, ni de clés de signature (`*.jks`, `*.keystore`, `key.properties`).
+### 1. Prérequis
+- Flutter SDK (stable) & Dart
+- Node.js LTS (v20+)
+- Projet Supabase, compte Cloudflare Workers AI, compte Vercel, compte Codemagic
 
-### 1. Application mobile (`mobile/`)
+### 2. Base de données & Realtime (`supabase/`)
+1. Exécuter dans l'ordre les migrations `supabase/migrations/001_auth_profiles_roles_rls.sql` jusqu'à `008_profile_email_sync.sql`.
+2. Activer `supabase_realtime` sur les tables : `claims`, `claim_status_history`, `claim_document_requests`, `claim_attachments`.
+3. *(Optionnel)* Exécuter `supabase/seed/demo_seed.sql` pour générer les 100 sinistres synthétiques `[BENCHMARK-P9]`, puis `supabase/seed/cleanup_benchmark_claims.sql` pour nettoyer.
 
-1. Copier le modèle de configuration publique :
-   ```bash
-   cp mobile/env.example.json mobile/env.json
-   ```
-2. Installer les dépendances et lancer les vérifications :
+### 3. Edge Functions & Secrets serveur
+Configurer les secrets Supabase (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `AI_MODEL`, `ENABLE_AI_QUOTA=true`) et déployer les 7 Edge Functions :
+- `submit-claim`, `add-claim-complement`, `transition-claim-status`, `assign-claim`
+- `ai-structure-ocr`, `ai-reformulate-narrative`, `ai-explain-warranty`
+
+### 4. Application mobile (`mobile/`)
+1. Copier `mobile/env.example.json` vers `mobile/env.json` (ignoré par Git).
+2. Vérifier et lancer :
    ```bash
    cd mobile
    flutter pub get
    flutter analyze
    flutter test
+   flutter run --dart-define-from-file=env.json
    ```
-   Pour exécuter l'application en local, utilisez `flutter run --dart-define-from-file=env.json` ou lancez le débogueur IDE via `.vscode/launch.json`, qui lit automatiquement `mobile/env.json`.
-3. Compiler l'APK Android localement ou via **Codemagic** (workflow manuel `android-dev-apk` défini dans `codemagic.yaml`).
+3. Pour l'APK release signé : déclencher le workflow `android-release-apk` dans Codemagic (`codemagic.yaml`).
 
-### 2. Back-office web (`web/`)
-
-1. Copier le modèle de configuration publique :
-   ```bash
-   cp web/.env.example web/.env.local
-   ```
-2. Installer les dépendances et démarrer le serveur de développement :
+### 5. Back-office web (`web/`)
+1. Copier `web/.env.example` vers `web/.env.local`.
+2. Vérifier et lancer :
    ```bash
    cd web
    npm install
+   npx tsc --noEmit
+   npm run build
    npm run dev
    ```
+3. Déploiement Vercel : définir `Root Directory: web` (le fichier `web/vercel.json` gère la réécriture SPA).
 
-### 3. Backend Supabase (`supabase/`)
-
-Les secrets serveur (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `AI_MODEL`) sont documentés dans `supabase/.env.example` et configurés uniquement côté Supabase Edge Functions (jamais dans `mobile/` ni `web/`).
+### 6. Comptes de démonstration
+| E-mail | Rôle | Surface |
+| --- | --- | --- |
+| `assure1@demo.local` | `assure` | Application mobile |
+| `assure2@demo.local` | `assure` | Application mobile |
+| `gestionnaire1@demo.local` | `gestionnaire` | Back-office web |
+| `gestionnaire2@demo.local` | `gestionnaire` | Back-office web |
+| `admin1@demo.local` | `admin` | Back-office web |
 
 ---
 
 ## Feuille de route (`P0` – `P9`)
 
-- [x] **P0 — Installation et premier APK :** Structure monorepo, application Flutter minimale (smoke-tests caméra & GPS), shell web React + Vite, templates d'environnement, `.gitignore` et pipeline Codemagic.
-- [ ] **P1 — Schéma de base de données & RLS :** Tables `profiles`, `claims`, `claim_photos`, `claim_analyses`, politiques Row-Level Security et buckets Storage.
-- [ ] **P2 — Authentification & rôles :** Connexion assuré (mobile) et gestionnaire/administrateur (web).
-- [ ] **P3 — Déclaration de sinistre mobile :** Formulaire guidé, capture photo, géolocalisation et envoi vers Supabase.
-- [ ] **P4 — Mode hors-ligne & synchronisation :** Persistance locale SQLite et file d'attente de synchronisation.
-- [ ] **P5 — OCR & pré-remplissage local :** Extraction de texte sur appareil via Google ML Kit.
-- [ ] **P6 — Analyse IA serveur :** Edge Function Supabase appelant Cloudflare Workers AI.
-- [ ] **P7 — Back-office gestionnaire :** Liste des sinistres, détail, carte, validation et changement de statut.
-- [ ] **P8 — Notifications & suivi :** Notifications locales et mise à jour temps réel du dossier.
-- [ ] **P9 — Durcissement, tests & livraison :** Tests de bout en bout, audit de sécurité RLS et build APK release.
+- [x] **P0 — Installation et premier APK**
+- [x] **P1 — Authentification et isolation (RLS & Storage)**
+- [x] **P2 — Véhicules, contrats manuels et justificatifs privés**
+- [x] **P3 — Smart Scanner : caméra, compression et OCR local ML Kit**
+- [x] **P4 — Déclaration de sinistre (6 étapes), idempotence et suivi**
+- [x] **P5 — Assistance : GPS, OpenStreetMap et Haversine**
+- [x] **P6 — Brouillons hors ligne (SQLite) et notifications locales**
+- [x] **P7 — IA serveur optionnelle (masquage PII, garde-fous, quotas)**
+- [x] **P8 — Back-office web React + TypeScript, RBAC et concurrence optimiste**
+- [x] **P9 — QA, audit sécurité/RLS (`qa-security-audit.mjs`) et livraison finale**
