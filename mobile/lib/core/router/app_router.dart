@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../network/internet_check_service.dart';
 import '../../features/auth/auth_controller.dart';
+import '../../features/claims/claims_realtime_sync.dart';
+import '../../features/claims/claims_repository.dart';
+import '../../features/notifications/notification_center_screen.dart';
+import '../../features/policies/policies_repository.dart';
 import '../../features/auth/forgot_password_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
@@ -11,7 +16,6 @@ import '../../features/claims/claim_detail_screen.dart';
 import '../../features/claims/claims_list_screen.dart';
 import '../../features/claims/wizard/claim_wizard_screen.dart';
 import '../../features/home/home_screen.dart';
-import '../../features/notifications/notification_center_screen.dart';
 import '../../features/policies/contracts_list_screen.dart';
 import '../../features/policies/policy_detail_screen.dart';
 import '../../features/policies/policy_form_screen.dart';
@@ -176,22 +180,61 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-// Renders the persistent bottom navigation bar around the active tab branch.
-class _MainShellScaffold extends StatelessWidget {
+// Renders the persistent bottom navigation bar and handles lifecycle sync.
+class _MainShellScaffold extends ConsumerStatefulWidget {
   const _MainShellScaffold({required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
+  ConsumerState<_MainShellScaffold> createState() => _MainShellScaffoldState();
+}
+
+class _MainShellScaffoldState extends ConsumerState<_MainShellScaffold>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshOnResume();
+    }
+  }
+
+  // Refreshes dashboard and notification providers when returning online.
+  Future<void> _refreshOnResume() async {
+    final hasNet =
+        await ref.read(internetCheckServiceProvider).hasInternetAccess();
+    if (!hasNet || !mounted) {
+      return;
+    }
+    ref.invalidate(homeClaimsSummaryProvider);
+    ref.invalidate(inAppNotificationsProvider);
+    ref.invalidate(homePolicyAlertsProvider);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.watch(claimsRealtimeSyncProvider);
+
     return Scaffold(
-      body: navigationShell,
+      body: widget.navigationShell,
       bottomNavigationBar: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
+        selectedIndex: widget.navigationShell.currentIndex,
         onDestinationSelected: (index) {
-          navigationShell.goBranch(
+          widget.navigationShell.goBranch(
             index,
-            initialLocation: index == navigationShell.currentIndex,
+            initialLocation: index == widget.navigationShell.currentIndex,
           );
         },
         destinations: const [

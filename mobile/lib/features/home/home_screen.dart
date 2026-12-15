@@ -39,8 +39,19 @@ class HomeScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(homePolicyAlertsProvider);
+          ref.invalidate(homeClaimsSummaryProvider);
+          ref.invalidate(inAppNotificationsProvider);
+          await Future.wait([
+            ref.read(homePolicyAlertsProvider.future),
+            ref.read(homeClaimsSummaryProvider.future),
+            ref.read(inAppNotificationsProvider.future),
+          ]);
+        },
+        child: ListView(
+          padding: const EdgeInsets.all(16),
         children: [
           Text(
             'Bonjour, $displayName',
@@ -170,6 +181,7 @@ class HomeScreen extends ConsumerWidget {
             },
           ),
         ],
+        ),
       ),
     );
   }

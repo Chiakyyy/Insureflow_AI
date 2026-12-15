@@ -95,8 +95,13 @@ class _ClaimDetailScreenState extends ConsumerState<ClaimDetailScreen> {
               .where((req) => req.status == 'non_traite')
               .toList();
 
-          return ListView(
-            padding: const EdgeInsets.all(16),
+          return RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(claimDetailProvider(widget.claimId));
+              await ref.read(claimDetailProvider(widget.claimId).future);
+            },
+            child: ListView(
+              padding: const EdgeInsets.all(16),
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -220,6 +225,7 @@ class _ClaimDetailScreenState extends ConsumerState<ClaimDetailScreen> {
                 ),
               ),
             ],
+            ),
           );
         },
       ),

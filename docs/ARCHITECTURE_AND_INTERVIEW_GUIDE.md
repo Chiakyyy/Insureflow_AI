@@ -280,3 +280,8 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 ### 6. Synchronisation de l'e-mail assuré (`auth.users` → `public.profiles.email`)
 
 - La migration `008_profile_email_sync.sql` ajoute `email` sur `public.profiles` et le synchronise par trigger (`handle_new_user` + `sync_profile_email`) afin que le back-office identifie chaque assuré sans jamais exposer `auth.users` côté client.
+
+### 7. Synchronisation hybride mobile (Supabase Realtime + App-Resume + Pull-to-Refresh)
+
+- `claimsRealtimeSyncProvider` écoute les événements Postgres (`claims`, `claim_status_history`, `claim_document_requests`, `claim_attachments`) avec un debounce de `300 ms` et se désabonne proprement à la déconnexion.
+- Un `WidgetsBindingObserver` sur la coquille principale (`_MainShellScaffold`) rafraîchit les providers au retour au premier plan (`AppLifecycleState.resumed`), complété par `RefreshIndicator` sur `Accueil`, `Sinistres`, `Détail sinistre` et `Centre de notifications`.

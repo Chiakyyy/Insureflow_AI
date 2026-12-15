@@ -155,8 +155,13 @@ class _NotificationCenterScreenState
             );
           }
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
+          return RefreshIndicator(
+            onRefresh: () async {
+              ref.invalidate(inAppNotificationsProvider);
+              await ref.read(inAppNotificationsProvider.future);
+            },
+            child: ListView.builder(
+              padding: const EdgeInsets.all(12),
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
@@ -175,6 +180,7 @@ class _NotificationCenterScreenState
                 ),
               );
             },
+            ),
           );
         },
       ),
