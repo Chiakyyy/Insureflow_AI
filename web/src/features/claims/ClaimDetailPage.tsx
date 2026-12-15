@@ -27,6 +27,7 @@ export function ClaimDetailPage() {
     'synthese' | 'pieces' | 'notes' | 'expertise' | 'decision'
   >('synthese');
   const [claim, setClaim] = useState<Record<string, any> | null>(null);
+  const [policyDocs, setPolicyDocs] = useState<any[]>([]);
   const [attachments, setAttachments] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -70,35 +71,44 @@ export function ClaimDetailPage() {
 
       setClaim(claimData);
 
-      const [attRes, reqRes, histRes, notesRes, expRes] = await Promise.all([
-        supabase
-          .from('claim_attachments')
-          .select('*')
-          .eq('claim_id', id)
-          .order('created_at', { ascending: true }),
-        supabase
-          .from('claim_document_requests')
-          .select('*')
-          .eq('claim_id', id)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('claim_status_history')
-          .select('*')
-          .eq('claim_id', id)
-          .order('created_at', { ascending: true }),
-        supabase
-          .from('claim_internal_notes')
-          .select('*')
-          .eq('claim_id', id)
-          .order('created_at', { ascending: false }),
-        supabase
-          .from('claim_expertises')
-          .select('*')
-          .eq('claim_id', id)
-          .order('created_at', { ascending: false }),
-      ]);
+      const [attRes, policyDocsRes, reqRes, histRes, notesRes, expRes] =
+        await Promise.all([
+          supabase
+            .from('claim_attachments')
+            .select('*')
+            .eq('claim_id', id)
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('policy_documents')
+            .select('*')
+            .or(
+              `policy_id.eq.${claimData.policy_id},vehicle_id.eq.${claimData.vehicle_id}`,
+            )
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('claim_document_requests')
+            .select('*')
+            .eq('claim_id', id)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('claim_status_history')
+            .select('*')
+            .eq('claim_id', id)
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('claim_internal_notes')
+            .select('*')
+            .eq('claim_id', id)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('claim_expertises')
+            .select('*')
+            .eq('claim_id', id)
+            .order('created_at', { ascending: false }),
+        ]);
 
       setAttachments(attRes.data ?? []);
+      setPolicyDocs(policyDocsRes.data ?? []);
       setRequests(reqRes.data ?? []);
       setHistory(histRes.data ?? []);
       setNotes(notesRes.data ?? []);
@@ -120,13 +130,59 @@ export function ClaimDetailPage() {
     loadAll();
   }, [id, isAdmin]);
 
-  const openSignedUrl = async (filePath: string) => {
+  // Generates a five-minute signed url from the target private bucket.
+  const openSignedUrl = async (
+    bucket: 'policy-documents' | 'claim-attachments',
+    filePath: string,
+  ) => {
     if (!supabase) return;
     const { data } = await supabase.storage
-      .from('claim-attachments')
+      .from(bucket)
       .createSignedUrl(filePath, 300);
     if (data?.signedUrl) {
       window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  // Updates policy document verification status and syncs policy is_verified.
+  const updatePolicyDocumentStatus = async (
+    documentId: string,
+    policyId: string,
+    nextStatus: 'verifie' | 'a_remplacer' | 'a_verifier',
+  ) => {
+    if (!supabase) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const { error: docError } = await supabase
+        .from('policy_documents')
+        .update({ verification_status: nextStatus })
+        .eq('id', documentId);
+      if (docError) throw docError;
+
+      const updatedActiveDocs = policyDocs
+        .filter((d) => d.is_active && d.policy_id === policyId)
+        .map((d) =>
+          d.id === documentId ? { ...d, verification_status: nextStatus } : d,
+        );
+
+      const hasVerified = updatedActiveDocs.some(
+        (d) => d.verification_status === 'verifie',
+      );
+      const hasToReplace = updatedActiveDocs.some(
+        (d) => d.verification_status === 'a_remplacer',
+      );
+
+      await supabase
+        .from('policies')
+        .update({ is_verified: hasVerified && !hasToReplace })
+        .eq('id', policyId);
+
+      await loadAll();
+    } catch (_) {
+      setActionError('Impossible de mettre à jour le statut du justificatif.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -368,7 +424,94 @@ export function ClaimDetailPage() {
 
       {tab === 'pieces' && (
         <div className="card">
-          <h3>Pièces jointes</h3>
+          <h3>Justificatifs du contrat et du véhicule</h3>
+          {policyDocs.filter((d) => d.is_active).length === 0 ? (
+            <p>Aucun justificatif de contrat ou carte grise joint par l&apos;assuré.</p>
+          ) : (
+            policyDocs
+              .filter((d) => d.is_active)
+              .map((doc) => (
+                <div
+                  key={doc.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '8px 0',
+                    borderBottom: '1px solid var(--border)',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <strong>{doc.file_name}</strong> ({doc.document_type}) —{' '}
+                    <span
+                      className={`badge ${
+                        doc.verification_status === 'verifie'
+                          ? 'badge-success'
+                          : doc.verification_status === 'a_remplacer'
+                            ? 'badge-danger'
+                            : 'badge-warn'
+                      }`}
+                    >
+                      {doc.verification_status}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        openSignedUrl('policy-documents', doc.file_path)
+                      }
+                    >
+                      Ouvrir (5 min)
+                    </button>
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        updatePolicyDocumentStatus(
+                          doc.id,
+                          doc.policy_id ?? claim.policy_id,
+                          'verifie',
+                        )
+                      }
+                    >
+                      Marquer vérifié
+                    </button>
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() =>
+                        updatePolicyDocumentStatus(
+                          doc.id,
+                          doc.policy_id ?? claim.policy_id,
+                          'a_remplacer',
+                        )
+                      }
+                    >
+                      À remplacer
+                    </button>
+                  </div>
+                </div>
+              ))
+          )}
+
+          {policyDocs.some((d) => !d.is_active) && (
+            <details style={{ marginTop: 10 }}>
+              <summary>Historique des documents remplacés</summary>
+              <ul>
+                {policyDocs
+                  .filter((d) => !d.is_active)
+                  .map((doc) => (
+                    <li key={doc.id}>
+                      {doc.file_name} ({doc.document_type})
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          )}
+
+          <h3 style={{ marginTop: 20 }}>Pièces du sinistre</h3>
           {attachments.map((att) => (
             <div
               key={att.id}
@@ -386,7 +529,9 @@ export function ClaimDetailPage() {
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   className="btn"
-                  onClick={() => openSignedUrl(att.file_path)}
+                  onClick={() =>
+                    openSignedUrl('claim-attachments', att.file_path)
+                  }
                 >
                   Ouvrir (5 min)
                 </button>

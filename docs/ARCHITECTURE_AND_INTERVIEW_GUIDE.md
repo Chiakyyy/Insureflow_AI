@@ -271,3 +271,8 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 **Q : Pourquoi utiliser des URL signées de 5 minutes pour les pièces jointes ?**  
 **R :** Les buckets `claim-attachments` et `policy-documents` restent privés (`public = false`) ; `createSignedUrl(path, 300)` délivre un accès temporaire après vérification des droits RLS.
+
+### 5. Vérification multi-buckets (`policy-documents` et `claim-attachments`)
+
+- L'onglet **Contrôle pièces** charge simultanément `claim_attachments` (bucket `claim-attachments`) et `policy_documents` (bucket `policy-documents`) via des URL signées de 5 minutes.
+- La validation d'un justificatif de contrat (`verifie` / `a_remplacer`) synchronise automatiquement `policies.is_verified` sous le contrôle des politiques RLS (`007_staff_policy_documents_rls.sql`).
