@@ -6,12 +6,15 @@ import { useAuth } from '../auth/AuthProvider';
 interface ClaimRow {
   id: string;
   reference: string;
+  owner_id: string;
   claim_type: string;
   status: string;
   incident_at: string;
   is_out_of_policy_dates: boolean;
   assigned_handler_id: string | null;
   updated_at: string;
+  owner_display_name: string | null;
+  owner_email: string | null;
 }
 
 const PAGE_SIZE = 20;
@@ -43,12 +46,9 @@ export function ClaimsListPage() {
       let query = supabase
         .from('claims')
         .select(
-          'id, reference, claim_type, status, incident_at, is_out_of_policy_dates, assigned_handler_id, updated_at',
+          'id, reference, owner_id, claim_type, status, incident_at, is_out_of_policy_dates, assigned_handler_id, updated_at',
         );
 
-      if (searchRef.trim()) {
-        query = query.ilike('reference', `%${searchRef.trim()}%`);
-      }
       if (statusFilter) {
         query = query.eq('status', statusFilter);
       }
@@ -66,9 +66,54 @@ export function ClaimsListPage() {
         .range(from, to);
 
       if (queryError) throw queryError;
-      const rows = (data as ClaimRow[]) ?? [];
-      setClaims(rows);
-      setHasMore(rows.length === PAGE_SIZE);
+      const rawRows = (data ?? []) as Omit<
+        ClaimRow,
+        'owner_display_name' | 'owner_email'
+      >[];
+
+      const uniqueOwnerIds = Array.from(
+        new Set(rawRows.map((r) => r.owner_id)),
+      );
+      const profileMap = new Map<
+        string,
+        { display_name: string | null; email: string | null }
+      >();
+
+      if (uniqueOwnerIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, display_name, email')
+          .in('id', uniqueOwnerIds);
+
+        for (const p of profiles ?? []) {
+          profileMap.set(p.id, {
+            display_name: p.display_name,
+            email: p.email,
+          });
+        }
+      }
+
+      const needle = searchRef.trim().toLowerCase();
+      const enriched = rawRows
+        .map((r) => {
+          const owner = profileMap.get(r.owner_id);
+          return {
+            ...r,
+            owner_display_name: owner?.display_name ?? null,
+            owner_email: owner?.email ?? null,
+          };
+        })
+        .filter((r) => {
+          if (!needle) return true;
+          return (
+            r.reference.toLowerCase().includes(needle) ||
+            (r.owner_display_name ?? '').toLowerCase().includes(needle) ||
+            (r.owner_email ?? '').toLowerCase().includes(needle)
+          );
+        });
+
+      setClaims(enriched);
+      setHasMore(rawRows.length === PAGE_SIZE);
       setPage(targetPage);
     } catch (_) {
       setError('Impossible de charger la liste des dossiers.');
@@ -94,7 +139,7 @@ export function ClaimsListPage() {
       >
         <input
           className="input"
-          placeholder="Rechercher SIN-2026-..."
+          placeholder="Rechercher référence, nom ou e-mail..."
           value={searchRef}
           onChange={(e) => setSearchRef(e.target.value)}
         />
@@ -167,6 +212,23 @@ export function ClaimsListPage() {
                 {claims.map((c) => (
                   <tr key={c.id}>
                     <td>{c.reference}</td>
+                    <td>
+                      {c.owner_display_name ? (
+                        <div>
+                          <strong>{c.owner_display_name}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            {c.owner_email ?? ''}
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <span>{c.owner_email ?? '—'}</span>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            Nom non renseigné
+                          </div>
+                        </div>
+                      )}
+                    </td>
                     <td>{c.claim_type}</td>
                     <td>
                       <span className="badge">{c.status}</span>

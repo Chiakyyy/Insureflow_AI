@@ -276,3 +276,7 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 - L'onglet **Contrôle pièces** charge simultanément `claim_attachments` (bucket `claim-attachments`) et `policy_documents` (bucket `policy-documents`) via des URL signées de 5 minutes.
 - La validation d'un justificatif de contrat (`verifie` / `a_remplacer`) synchronise automatiquement `policies.is_verified` sous le contrôle des politiques RLS (`007_staff_policy_documents_rls.sql`).
+
+### 6. Synchronisation de l'e-mail assuré (`auth.users` → `public.profiles.email`)
+
+- La migration `008_profile_email_sync.sql` ajoute `email` sur `public.profiles` et le synchronise par trigger (`handle_new_user` + `sync_profile_email`) afin que le back-office identifie chaque assuré sans jamais exposer `auth.users` côté client.

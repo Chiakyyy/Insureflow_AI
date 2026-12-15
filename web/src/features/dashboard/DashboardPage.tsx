@@ -6,10 +6,13 @@ import { useAuth } from '../auth/AuthProvider';
 interface ClaimSummary {
   id: string;
   reference: string;
+  owner_id: string;
   claim_type: string;
   status: string;
   incident_at: string;
   assigned_handler_id: string | null;
+  owner_display_name: string | null;
+  owner_email: string | null;
 }
 
 // Displays staff KPIs and the eight most recent claims in scope.
@@ -28,13 +31,49 @@ export function DashboardPage() {
       const { data, error: queryError } = await supabase
         .from('claims')
         .select(
-          'id, reference, claim_type, status, incident_at, assigned_handler_id',
+          'id, reference, owner_id, claim_type, status, incident_at, assigned_handler_id',
         )
         .order('created_at', { ascending: false })
         .limit(100);
 
       if (queryError) throw queryError;
-      setClaims((data as ClaimSummary[]) ?? []);
+      const rawClaims = (data ?? []) as Omit<
+        ClaimSummary,
+        'owner_display_name' | 'owner_email'
+      >[];
+
+      const uniqueOwnerIds = Array.from(
+        new Set(rawClaims.map((c) => c.owner_id)),
+      );
+      const profileMap = new Map<
+        string,
+        { display_name: string | null; email: string | null }
+      >();
+
+      if (uniqueOwnerIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, display_name, email')
+          .in('id', uniqueOwnerIds);
+
+        for (const p of profiles ?? []) {
+          profileMap.set(p.id, {
+            display_name: p.display_name,
+            email: p.email,
+          });
+        }
+      }
+
+      setClaims(
+        rawClaims.map((c) => {
+          const owner = profileMap.get(c.owner_id);
+          return {
+            ...c,
+            owner_display_name: owner?.display_name ?? null,
+            owner_email: owner?.email ?? null,
+          };
+        }),
+      );
     } catch (_) {
       setError('Impossible de charger le tableau de bord.');
     } finally {
@@ -110,6 +149,7 @@ export function DashboardPage() {
             <thead>
               <tr>
                 <th>Référence</th>
+                <th>Assuré</th>
                 <th>Type</th>
                 <th>Statut</th>
                 <th>Date sinistre</th>
@@ -120,6 +160,23 @@ export function DashboardPage() {
               {claims.slice(0, 8).map((c) => (
                 <tr key={c.id}>
                   <td>{c.reference}</td>
+                  <td>
+                    {c.owner_display_name ? (
+                      <div>
+                        <strong>{c.owner_display_name}</strong>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          {c.owner_email ?? ''}
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <span>{c.owner_email ?? '—'}</span>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          Nom non renseigné
+                        </div>
+                      </div>
+                    )}
+                  </td>
                   <td>{c.claim_type}</td>
                   <td>
                     <span className="badge">{c.status}</span>
