@@ -4,6 +4,9 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 30
     working_directory: mobile
+    environment:
+      groups:
+        - insureflow_env
     scripts:
       - name: Get Flutter dependencies
         script: flutter pub get
@@ -12,7 +15,10 @@ workflows:
       - name: Run widget tests
         script: flutter test
       - name: Build Android debug APK
-        script: flutter build apk --debug
+        script: |
+          flutter build apk --debug \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
     artifacts:
       - mobile/build/app/outputs/flutter-apk/*.apk
 
@@ -21,6 +27,9 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 30
     working_directory: mobile
+    environment:
+      groups:
+        - insureflow_env
     scripts:
       - name: Configure Android release keystore if provided
         script: |
@@ -44,7 +53,7 @@ workflows:
       - name: Build Android release APK
         script: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL=$SUPABASE_URL \
-            --dart-define=SUPABASE_PUBLISHABLE_KEY=$SUPABASE_PUBLISHABLE_KEY
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
     artifacts:
       - mobile/build/app/outputs/flutter-apk/*.apk

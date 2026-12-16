@@ -29,3 +29,7 @@ web/dist-ssr/
 .idea/
 .DS_Store
 Thumbs.db
+
+agents/
+.agent/
+.agents/
