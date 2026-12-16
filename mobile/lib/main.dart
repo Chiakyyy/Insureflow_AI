@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/router/app_router.dart';
 import 'core/supabase/secure_local_storage.dart';
+import 'core/theme/app_theme.dart';
 
 const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const String _supabasePublishableKey = String.fromEnvironment(
@@ -38,10 +39,7 @@ class InsureFlowApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'InsureFlow AI',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F4C81)),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light(),
       routerConfig: router,
     );
   }
