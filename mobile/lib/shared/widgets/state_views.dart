@@ -21,7 +21,7 @@ class SectionHeader extends StatelessWidget {
                 ),
           ),
         ),
-        if (trailing != null) trailing!,
+        ?trailing,
       ],
     );
   }
@@ -58,9 +58,10 @@ class EmptyStateView extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(color: colors.textMuted),
             ),
-            if (action != null) SizedBox(height: spacing.md),
-            ?action,
-          ],
+            if (action != null) ...[
+              SizedBox(height: spacing.md),
+              action!,
+            ],
           ],
         ),
       ),
