@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { CheckCircle2, Clock, FileText, FolderOpen } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../auth/AuthProvider';
+import { KpiStatCard } from '../../components/ui/KpiStatCard';
+import { PolicyholderCell } from '../../components/ui/PolicyholderCell';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import {
+  EmptyState,
+  ErrorAlert,
+  LoadingSkeleton,
+} from '../../components/ui/FeedbackStates';
 
 interface ClaimSummary {
   id: string;
@@ -18,6 +27,7 @@ interface ClaimSummary {
 // Displays staff KPIs and the eight most recent claims in scope.
 export function DashboardPage() {
   const { profile } = useAuth();
+  const navigate = useNavigate();
   const isAdmin = profile?.role === 'admin';
   const [claims, setClaims] = useState<ClaimSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,16 +95,9 @@ export function DashboardPage() {
     loadDashboard();
   }, []);
 
-  if (loading) return <p>Chargement du tableau de bord...</p>;
+  if (loading) return <LoadingSkeleton label="Chargement du tableau de bord..." />;
   if (error) {
-    return (
-      <div className="card">
-        <p>{error}</p>
-        <button className="btn" onClick={loadDashboard}>
-          Réessayer
-        </button>
-      </div>
-    );
+    return <ErrorAlert message={error} onRetry={loadDashboard} />;
   }
 
   const countByStatus = (status: string) =>
@@ -103,47 +106,53 @@ export function DashboardPage() {
 
   return (
     <div>
-      <h1>Tableau de bord</h1>
+      <h1 style={{ marginTop: 0 }}>Tableau de bord</h1>
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
           gap: 12,
           marginBottom: 20,
         }}
       >
-        <div className="card">
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>À vérifier</div>
-          <strong style={{ fontSize: 24 }}>{countByStatus('en_verification')}</strong>
-        </div>
-        <div className="card">
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Pièces demandées</div>
-          <strong style={{ fontSize: 24 }}>{countByStatus('pieces_complementaires')}</strong>
-        </div>
-        <div className="card">
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>En expertise</div>
-          <strong style={{ fontSize: 24 }}>{countByStatus('expertise')}</strong>
-        </div>
-        <div className="card">
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Décision en cours</div>
-          <strong style={{ fontSize: 24 }}>{countByStatus('decision_en_cours')}</strong>
-        </div>
-        <div className="card">
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Clôturés</div>
-          <strong style={{ fontSize: 24 }}>{countByStatus('cloture')}</strong>
-        </div>
-        {isAdmin && (
-          <div className="card">
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Non assignés</div>
-            <strong style={{ fontSize: 24 }}>{unassignedCount}</strong>
-          </div>
-        )}
+        <KpiStatCard
+          label="Total dossiers"
+          value={claims.length}
+          icon={<FolderOpen size={16} />}
+          onClick={() => navigate('/dossiers')}
+        />
+        <KpiStatCard
+          label={isAdmin ? 'Non assignés / À trier' : 'À vérifier'}
+          value={
+            isAdmin ? unassignedCount : countByStatus('en_verification')
+          }
+          icon={<FileText size={16} />}
+          onClick={() => navigate('/dossiers')}
+        />
+        <KpiStatCard
+          label="En cours & Pièces attendues"
+          value={
+            countByStatus('en_verification') +
+            countByStatus('pieces_complementaires') +
+            countByStatus('expertise')
+          }
+          icon={<Clock size={16} />}
+        />
+        <KpiStatCard
+          label="Clôturés / Décision"
+          value={
+            countByStatus('cloture') +
+            countByStatus('accepte_simulation') +
+            countByStatus('refuse_simulation')
+          }
+          icon={<CheckCircle2 size={16} />}
+        />
       </div>
 
       <div className="card">
         <h2 style={{ marginTop: 0, fontSize: 18 }}>Dossiers récents</h2>
         {claims.length === 0 ? (
-          <p>Aucun dossier dans votre périmètre.</p>
+          <EmptyState message="Aucun dossier dans votre périmètre." />
         ) : (
           <table>
             <thead>
@@ -159,27 +168,18 @@ export function DashboardPage() {
             <tbody>
               {claims.slice(0, 8).map((c) => (
                 <tr key={c.id}>
-                  <td>{c.reference}</td>
                   <td>
-                    {c.owner_display_name ? (
-                      <div>
-                        <strong>{c.owner_display_name}</strong>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                          {c.owner_email ?? ''}
-                        </div>
-                      </div>
-                    ) : (
-                      <div>
-                        <span>{c.owner_email ?? '—'}</span>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                          Nom non renseigné
-                        </div>
-                      </div>
-                    )}
+                    <strong>{c.reference}</strong>
+                  </td>
+                  <td>
+                    <PolicyholderCell
+                      displayName={c.owner_display_name}
+                      email={c.owner_email}
+                    />
                   </td>
                   <td>{c.claim_type}</td>
                   <td>
-                    <span className="badge">{c.status}</span>
+                    <StatusBadge status={c.status} />
                   </td>
                   <td>{c.incident_at.split('T')[0]}</td>
                   <td>

@@ -1,18 +1,21 @@
-/* Defines design tokens for the slate and navy back-office theme. */
+/* Defines semantic design tokens aligned with the mobile insurtech palette. */
 :root {
-  --bg: #f8fafc;
-  --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --primary: #0f4c81;
-  --primary-hover: #0c3d68;
-  --danger: #b91c1c;
-  --danger-bg: #fef2f2;
-  --warning: #b45309;
-  --warning-bg: #fffbeb;
-  --success: #15803d;
-  --success-bg: #f0fdf4;
+  --color-primary: #0f172a;
+  --color-primary-hover: #1e293b;
+  --color-accent: #0d9488;
+  --color-bg: #f1f5f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-border: #e2e8f0;
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-warning: #b45309;
+  --color-warning-bg: #fffbeb;
+  --color-success: #15803d;
+  --color-success-bg: #f0fdf4;
+  --color-info: #0369a1;
+  --color-info-bg: #f0f9ff;
   --radius: 10px;
 }

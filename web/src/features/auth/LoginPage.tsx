@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import { z } from 'zod';
 import { supabase } from '../../lib/supabase';
 
@@ -9,7 +10,7 @@ const loginSchema = z.object({
     .min(6, 'Le mot de passe doit contenir au moins 6 caractères.'),
 });
 
-// Renders the french-first back-office sign-in screen.
+// Renders the split-screen french back-office sign-in page.
 export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -52,56 +53,89 @@ export function LoginPage() {
       style={{
         minHeight: '100vh',
         display: 'grid',
-        placeItems: 'center',
-        padding: 24,
+        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
       }}
     >
-      <div className="card" style={{ width: '100%', maxWidth: 420 }}>
-        <h1 style={{ marginTop: 0, fontSize: 22 }}>
-          InsureFlow AI — Espace de gestion back-office
+      <section
+        style={{
+          background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+          color: '#ffffff',
+          padding: 48,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: 16,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <ShieldCheck size={28} color="#0d9488" />
+          <strong style={{ fontSize: 20 }}>InsureFlow AI</strong>
+        </div>
+        <h1 style={{ margin: 0, fontSize: 30, lineHeight: 1.2 }}>
+          Espace de gestion back-office
         </h1>
-        <p className="badge badge-warn" style={{ marginBottom: 16 }}>
+        <p style={{ color: 'rgba(255,255,255,0.78)', maxWidth: 440, margin: 0 }}>
+          Portail réservé aux gestionnaires et administrateurs habilités pour
+          l&apos;instruction des dossiers de sinistres automobiles.
+        </p>
+        <span
+          className="badge badge-warn"
+          style={{ alignSelf: 'flex-start', marginTop: 8 }}
+        >
           Espace de démonstration — données fictives uniquement, aucune décision
           d&apos;indemnisation réelle.
-        </p>
-        {error && (
-          <p
-            className="badge badge-danger"
-            style={{ display: 'block', padding: 10, marginBottom: 12 }}
-          >
-            {error}
-          </p>
-        )}
-        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
-          <label>
-            Adresse e-mail
-            <input
-              className="input"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </label>
-          <label>
-            Mot de passe
-            <input
-              className="input"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </label>
-          <button
-            className="btn btn-primary"
-            type="submit"
-            disabled={loading}
-          >
-            {loading ? 'Connexion...' : 'Se connecter'}
-          </button>
-        </form>
-      </div>
+        </span>
+      </section>
+
+      <section
+        style={{
+          display: 'grid',
+          placeItems: 'center',
+          padding: 32,
+          background: 'var(--color-bg)',
+        }}
+      >
+        <div className="card" style={{ width: '100%', maxWidth: 400 }}>
+          <h2 style={{ marginTop: 0, fontSize: 20 }}>Connexion</h2>
+          {error && (
+            <p
+              className="badge badge-danger"
+              style={{ display: 'block', padding: 10, marginBottom: 12 }}
+            >
+              {error}
+            </p>
+          )}
+          <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
+            <label>
+              Adresse e-mail
+              <input
+                className="input"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Mot de passe
+              <input
+                className="input"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </label>
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={loading}
+            >
+              {loading ? 'Connexion...' : 'Se connecter'}
+            </button>
+          </form>
+        </div>
+      </section>
     </main>
   );
 }

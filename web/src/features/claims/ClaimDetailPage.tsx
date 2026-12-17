@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../auth/AuthProvider';
+import { SplitWorkbenchLayout } from '../../components/ui/SplitWorkbenchLayout';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { LoadingSkeleton } from '../../components/ui/FeedbackStates';
 
 const NEXT_TRANSITIONS: Record<string, string[]> = {
   declare: ['en_verification'],
@@ -303,7 +306,7 @@ export function ClaimDetailPage() {
     setBusy(false);
   };
 
-  if (loading) return <p>Chargement du dossier...</p>;
+  if (loading) return <LoadingSkeleton label="Chargement du dossier..." />;
   if (!claim) {
     return (
       <div className="card">
@@ -314,62 +317,8 @@ export function ClaimDetailPage() {
 
   const nextStatuses = NEXT_TRANSITIONS[claim.status] ?? [];
 
-  return (
+  const primaryWorkbench = (
     <div>
-      <div
-        className="card"
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12,
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22 }}>{claim.reference}</h1>
-          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-            <span className="badge">{claim.status}</span>
-            <span className="badge">v{claim.version}</span>
-            {claim.is_out_of_policy_dates && (
-              <span className="badge badge-warn">Hors dates déclarées</span>
-            )}
-          </div>
-        </div>
-
-        {isAdmin && (
-          <div style={{ minWidth: 240 }}>
-            <label style={{ fontSize: 12 }}>
-              Assigner un gestionnaire
-              <select
-                className="select"
-                disabled={busy}
-                value={claim.assigned_handler_id ?? ''}
-                onChange={(e) => handleAssign(e.target.value)}
-              >
-                <option value="">Non assigné</option>
-                {staffList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.display_name ?? s.id.slice(0, 8)} ({s.role})
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-      </div>
-
-      {conflictBanner && (
-        <div className="card" style={{ background: 'var(--danger-bg)' }}>
-          <p>{conflictBanner}</p>
-          <button className="btn" onClick={loadAll}>
-            Recharger le dossier
-          </button>
-        </div>
-      )}
-
-      {actionError && <p className="badge badge-danger">{actionError}</p>}
-
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         <button
           className={`btn ${tab === 'synthese' ? 'btn-primary' : ''}`}
@@ -381,7 +330,7 @@ export function ClaimDetailPage() {
           className={`btn ${tab === 'pieces' ? 'btn-primary' : ''}`}
           onClick={() => setTab('pieces')}
         >
-          Contrôle pièces ({attachments.length})
+          Contrôle pièces ({policyDocs.filter((d) => d.is_active).length + attachments.length})
         </button>
         <button
           className={`btn ${tab === 'notes' ? 'btn-primary' : ''}`}
@@ -394,12 +343,6 @@ export function ClaimDetailPage() {
           onClick={() => setTab('expertise')}
         >
           Expertise ({expertises.length})
-        </button>
-        <button
-          className={`btn ${tab === 'decision' ? 'btn-primary' : ''}`}
-          onClick={() => setTab('decision')}
-        >
-          Décision & Statut
         </button>
       </div>
 
@@ -437,24 +380,14 @@ export function ClaimDetailPage() {
                     display: 'flex',
                     justifyContent: 'space-between',
                     padding: '8px 0',
-                    borderBottom: '1px solid var(--border)',
+                    borderBottom: '1px solid var(--color-border)',
                     flexWrap: 'wrap',
                     gap: 8,
                   }}
                 >
                   <div>
                     <strong>{doc.file_name}</strong> ({doc.document_type}) —{' '}
-                    <span
-                      className={`badge ${
-                        doc.verification_status === 'verifie'
-                          ? 'badge-success'
-                          : doc.verification_status === 'a_remplacer'
-                            ? 'badge-danger'
-                            : 'badge-warn'
-                      }`}
-                    >
-                      {doc.verification_status}
-                    </span>
+                    <StatusBadge status={doc.verification_status} />
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
@@ -519,12 +452,14 @@ export function ClaimDetailPage() {
                 display: 'flex',
                 justifyContent: 'space-between',
                 padding: '8px 0',
-                borderBottom: '1px solid var(--border)',
+                borderBottom: '1px solid var(--color-border)',
+                flexWrap: 'wrap',
+                gap: 8,
               }}
             >
               <div>
                 <strong>{att.file_name}</strong> ({att.attachment_type}) —{' '}
-                <span className="badge">{att.verification_status}</span>
+                <StatusBadge status={att.verification_status} />
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -658,35 +593,99 @@ export function ClaimDetailPage() {
           </ul>
         </div>
       )}
+    </div>
+  );
 
-      {tab === 'decision' && (
+  const actionSidebar = (
+    <div>
+      {isAdmin && (
         <div className="card">
-          <p className="badge badge-warn">
-            Simulation pédagogique uniquement — ne déclenche aucun virement ni
-            engagement contractuel.
-          </p>
-          <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-            <textarea
-              className="textarea"
-              placeholder="Motif (obligatoire pour acceptation ou refus simulé)"
-              value={decisionReason}
-              onChange={(e) => setDecisionReason(e.target.value)}
-            />
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {nextStatuses.map((target) => (
-                <button
-                  key={target}
-                  className="btn btn-primary"
-                  disabled={busy}
-                  onClick={() => handleTransition(target)}
-                >
-                  Passer à : {target}
-                </button>
+          <h3 style={{ marginTop: 0, fontSize: 16 }}>Affectation</h3>
+          <label style={{ fontSize: 12 }}>
+            Assigner un gestionnaire
+            <select
+              className="select"
+              disabled={busy}
+              value={claim.assigned_handler_id ?? ''}
+              onChange={(e) => handleAssign(e.target.value)}
+            >
+              <option value="">Non assigné</option>
+              {staffList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.display_name ?? s.id.slice(0, 8)} ({s.role})
+                </option>
               ))}
-            </div>
-          </div>
+            </select>
+          </label>
         </div>
       )}
+
+      <div className="card">
+        <h3 style={{ marginTop: 0, fontSize: 16 }}>Décision & Statut</h3>
+        <p className="badge badge-warn" style={{ marginBottom: 10 }}>
+          Simulation pédagogique uniquement
+        </p>
+        <div style={{ display: 'grid', gap: 10 }}>
+          <textarea
+            className="textarea"
+            placeholder="Motif (obligatoire pour acceptation ou refus simulé)"
+            value={decisionReason}
+            onChange={(e) => setDecisionReason(e.target.value)}
+          />
+          {nextStatuses.map((target) => (
+            <button
+              key={target}
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => handleTransition(target)}
+            >
+              Passer à : {target}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <div
+        className="card"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <div>
+          <h1 style={{ margin: 0, fontSize: 22 }}>{claim.reference}</h1>
+          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+            <StatusBadge status={claim.status} />
+            <span className="badge">v{claim.version}</span>
+            {claim.is_out_of_policy_dates && (
+              <span className="badge badge-warn">Hors dates déclarées</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {conflictBanner && (
+        <div className="card" style={{ background: 'var(--color-danger-bg)' }}>
+          <p>{conflictBanner}</p>
+          <button className="btn" onClick={loadAll}>
+            Recharger le dossier
+          </button>
+        </div>
+      )}
+
+      {actionError && <p className="badge badge-danger">{actionError}</p>}
+
+      <SplitWorkbenchLayout
+        primary={primaryWorkbench}
+        sidebar={actionSidebar}
+      />
     </div>
   );
 }

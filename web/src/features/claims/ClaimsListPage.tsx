@@ -2,6 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../auth/AuthProvider';
+import { PolicyholderCell } from '../../components/ui/PolicyholderCell';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import {
+  EmptyState,
+  ErrorAlert,
+  LoadingSkeleton,
+} from '../../components/ui/FeedbackStates';
 
 interface ClaimRow {
   id: string;
@@ -185,22 +192,18 @@ export function ClaimsListPage() {
 
       <div className="card">
         {loading ? (
-          <p>Chargement...</p>
+          <LoadingSkeleton />
         ) : error ? (
-          <div>
-            <p>{error}</p>
-            <button className="btn" onClick={() => loadClaims(page)}>
-              Réessayer
-            </button>
-          </div>
+          <ErrorAlert message={error} onRetry={() => loadClaims(page)} />
         ) : claims.length === 0 ? (
-          <p>Aucun dossier trouvé.</p>
+          <EmptyState message="Aucun dossier trouvé." />
         ) : (
           <>
             <table>
               <thead>
                 <tr>
                   <th>Référence</th>
+                  <th>Assuré</th>
                   <th>Type</th>
                   <th>Statut</th>
                   <th>Date sinistre</th>
@@ -211,27 +214,18 @@ export function ClaimsListPage() {
               <tbody>
                 {claims.map((c) => (
                   <tr key={c.id}>
-                    <td>{c.reference}</td>
                     <td>
-                      {c.owner_display_name ? (
-                        <div>
-                          <strong>{c.owner_display_name}</strong>
-                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                            {c.owner_email ?? ''}
-                          </div>
-                        </div>
-                      ) : (
-                        <div>
-                          <span>{c.owner_email ?? '—'}</span>
-                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                            Nom non renseigné
-                          </div>
-                        </div>
-                      )}
+                      <strong>{c.reference}</strong>
+                    </td>
+                    <td>
+                      <PolicyholderCell
+                        displayName={c.owner_display_name}
+                        email={c.owner_email}
+                      />
                     </td>
                     <td>{c.claim_type}</td>
                     <td>
-                      <span className="badge">{c.status}</span>
+                      <StatusBadge status={c.status} />
                     </td>
                     <td>
                       {c.incident_at.split('T')[0]}{' '}
@@ -240,7 +234,9 @@ export function ClaimsListPage() {
                       )}
                     </td>
                     <td>
-                      {c.assigned_handler_id ? 'Assigné' : 'Non assigné'}
+                      <span className="badge">
+                        {c.assigned_handler_id ? 'Assigné' : 'Non assigné'}
+                      </span>
                     </td>
                     <td>
                       <Link to={`/dossiers/${c.id}`}>Détail</Link>

@@ -308,3 +308,8 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 
 - **Tokens typés (`mobile/lib/core/theme/`) :** `AppColors`, `AppSpacing` (grille 4pt/8pt) et `AppRadii` sont attachés à `ThemeData` via `ThemeExtension` et exposés par `context.appColors`, `context.appSpacing`, `context.appRadii`.
 - **Composants structurels (`mobile/lib/shared/widgets/`) :** `AppSliverScaffold`, `HeroCommandCard` (chiffres tabulaires), `StatusPill`, `HorizontalStageStepper`, `ConnectedTimeline`, `StickyBottomBar`, `SectionHeader`, `EmptyStateView` et `ErrorRetryCard` unifient la géométrie de tous les écrans sans modifier la logique métier Riverpod/Supabase/SQLite.
+
+### 7. Design System Web & `SplitWorkbenchLayout`
+
+- **Tokens (`web/src/styles/tokens.css`) :** Palette alignée sur l'application mobile (`#0F172A`, `#0D9488`, `#F1F5F9`, `#FFFFFF`, `#E2E8F0`) avec `tabular-nums`.
+- **Composants (`web/src/components/ui/`) :** `KpiStatCard`, `StatusBadge`, `PolicyholderCell`, `SplitWorkbenchLayout` (grille 65 % / 35 % avec barre d'action latérale fixe), `EmptyState`, `ErrorAlert` et `LoadingSkeleton`.
