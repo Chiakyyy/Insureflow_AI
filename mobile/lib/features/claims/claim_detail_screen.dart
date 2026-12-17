@@ -83,7 +83,7 @@ class _ClaimDetailScreenState extends ConsumerState<ClaimDetailScreen> {
       appBar: AppBar(title: const Text('Détail du sinistre')),
       body: detailAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => Center(
+        error: (_, _) => Center(
           child: OutlinedButton(
             onPressed: () => ref.invalidate(claimDetailProvider(widget.claimId)),
             child: const Text('Réessayer'),

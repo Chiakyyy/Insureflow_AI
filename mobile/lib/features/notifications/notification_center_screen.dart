@@ -142,7 +142,7 @@ class _NotificationCenterScreenState
       ),
       body: notificationsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => Center(
+        error: (_, _) => Center(
           child: OutlinedButton(
             onPressed: () => ref.invalidate(inAppNotificationsProvider),
             child: const Text('Réessayer'),

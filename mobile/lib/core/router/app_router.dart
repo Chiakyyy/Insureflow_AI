@@ -33,7 +33,7 @@ final _profilNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'profil');
 // Provides the application router with auth guards and five-tab navigation.
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authNotifier = ValueNotifier<int>(0);
-  ref.listen(authControllerProvider, (_, __) {
+  ref.listen(authControllerProvider, (_, _) {
     authNotifier.value += 1;
   });
   ref.onDispose(authNotifier.dispose);

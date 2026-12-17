@@ -295,7 +295,7 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
       ),
       body: detailAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => Center(
+        error: (_, _) => Center(
           child: OutlinedButton(
             onPressed: () =>
                 ref.invalidate(policyDetailProvider(widget.policyId)),

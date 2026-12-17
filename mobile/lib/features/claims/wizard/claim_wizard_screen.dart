@@ -7,8 +7,6 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/network/internet_check_service.dart';
-import '../../../shared/widgets/horizontal_stage_stepper.dart';
-import '../../../shared/widgets/sticky_bottom_bar.dart';
 import '../../ai/services/ai_assistant_service.dart';
 import '../../ai/widgets/ai_consent_sheet.dart';
 import '../../policies/policies_repository.dart';

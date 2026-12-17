@@ -154,7 +154,7 @@ class HomeScreen extends ConsumerWidget {
               SizedBox(height: spacing.xl),
               summaryAsync.when(
                 loading: () => const SizedBox.shrink(),
-                error: (_, __) => ErrorRetryCard(
+                error: (_, _) => ErrorRetryCard(
                   message: 'Impossible de charger les alertes contrats.',
                   onRetry: () => ref.invalidate(homePolicyAlertsProvider),
                 ),
@@ -202,7 +202,7 @@ class HomeScreen extends ConsumerWidget {
               SizedBox(height: spacing.sm),
               claimsAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, __) => ErrorRetryCard(
+                error: (_, _) => ErrorRetryCard(
                   message: 'Impossible de charger vos sinistres.',
                   onRetry: () => ref.invalidate(homeClaimsSummaryProvider),
                 ),

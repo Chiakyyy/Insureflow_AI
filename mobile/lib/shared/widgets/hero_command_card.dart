@@ -54,7 +54,7 @@ class HeroCommandCard extends StatelessWidget {
                       ),
                 ),
               ),
-              if (badge != null) badge!,
+              ?badge,
             ],
           ),
           SizedBox(height: spacing.xs),

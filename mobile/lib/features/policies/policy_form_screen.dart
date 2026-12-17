@@ -406,7 +406,7 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                     ],
                     vehiclesAsync.when(
                       loading: () => const LinearProgressIndicator(),
-                      error: (_, __) => const SizedBox.shrink(),
+                      error: (_, _) => const SizedBox.shrink(),
                       data: (vehicles) {
                         if (vehicles.isEmpty) {
                           return const SizedBox.shrink();
@@ -429,7 +429,8 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                             ),
                             if (!_createNewVehicle) ...[
                               DropdownButtonFormField<String>(
-                                value: _selectedVehicleId ?? vehicles.first.id,
+                                initialValue:
+                                    _selectedVehicleId ?? vehicles.first.id,
                                 decoration: const InputDecoration(
                                   labelText: 'Véhicule existant',
                                   border: OutlineInputBorder(),
@@ -611,7 +612,7 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                     ),
                     const SizedBox(height: 8),
                     DropdownButtonFormField<String>(
-                      value: _selectedDocType,
+                      initialValue: _selectedDocType,
                       decoration: const InputDecoration(
                         labelText: 'Type de document',
                         border: OutlineInputBorder(),

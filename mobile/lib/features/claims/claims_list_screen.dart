@@ -128,7 +128,7 @@ class _ClaimsListScreenState extends ConsumerState<ClaimsListScreen> {
         children: [
           draftsAsync.when(
             loading: () => const SizedBox.shrink(),
-            error: (_, __) => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
             data: (drafts) {
               if (drafts.isEmpty) {
                 return const SizedBox.shrink();
@@ -181,15 +181,14 @@ class _ClaimsListScreenState extends ConsumerState<ClaimsListScreen> {
                                     _loadFirstPage();
                                   }
                                 } catch (_) {
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Échec de l’envoi. Réessayez plus tard.',
-                                        ),
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Échec de l’envoi. Réessayez plus tard.',
                                       ),
-                                    );
-                                  }
+                                    ),
+                                  );
                                 }
                               },
                               icon: const Icon(Icons.cloud_upload_outlined),

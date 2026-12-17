@@ -49,7 +49,7 @@ class _AiConsentSheetState extends ConsumerState<_AiConsentSheet> {
             const SizedBox(height: 10),
             quotaAsync.when(
               loading: () => const Text('Vérification du quota...'),
-              error: (_, __) => const Text('Quota : 3 requêtes max / jour'),
+              error: (_, _) => const Text('Quota : 3 requêtes max / jour'),
               data: (remaining) => Text(
                 '$remaining / $userDailyAiLimit requêtes IA restantes aujourd’hui',
                 style: const TextStyle(fontWeight: FontWeight.w600),
