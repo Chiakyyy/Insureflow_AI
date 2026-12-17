@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/theme/app_theme.dart';
+import '../../shared/widgets/app_sliver_scaffold.dart';
+import '../../shared/widgets/state_views.dart';
+import '../../shared/widgets/status_pill.dart';
 import 'policies_repository.dart';
 import 'policy_models.dart';
 import 'policy_status_helper.dart';
@@ -129,8 +133,12 @@ class _ContractsListScreenState extends ConsumerState<ContractsListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Contrats')),
+    final colors = context.appColors;
+    final spacing = context.appSpacing;
+
+    return AppSliverScaffold(
+      title: 'Contrats',
+      onRefresh: _loadFirstPage,
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           await context.push('/contrats/nouveau');
@@ -141,95 +149,96 @@ class _ContractsListScreenState extends ConsumerState<ContractsListScreen> {
         icon: const Icon(Icons.add),
         label: const Text('Ajouter un contrat'),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('En cours / Actifs')),
-                ButtonSegment(value: true, label: Text('Archivés')),
-              ],
-              selected: {_showArchived},
-              onSelectionChanged: (selection) {
-                setState(() {
-                  _showArchived = selection.first;
-                });
-                _loadFirstPage();
-              },
-            ),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            spacing.lg,
+            spacing.md,
+            spacing.lg,
+            spacing.sm,
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Text(
-              'Les contrats et garanties saisis manuellement ne sont pas vérifiés par un assureur.',
-              style: TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-          ),
-          if (_usingOfflineCache)
-            Container(
-              width: double.infinity,
-              color: Colors.amber.shade50,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: const Text(
-                'Mode hors ligne : affichage des contrats enregistrés localement.',
-                style: TextStyle(fontSize: 12),
+          sliver: SliverList.list(
+            children: [
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    label: Text('En cours / Actifs'),
+                  ),
+                  ButtonSegment(value: true, label: Text('Archivés')),
+                ],
+                selected: {_showArchived},
+                onSelectionChanged: (selection) {
+                  setState(() {
+                    _showArchived = selection.first;
+                  });
+                  _loadFirstPage();
+                },
               ),
-            ),
-          Expanded(child: _buildBody()),
-        ],
-      ),
+              SizedBox(height: spacing.sm),
+              Text(
+                'Les contrats et garanties saisis manuellement ne sont pas vérifiés par un assureur.',
+                style: TextStyle(fontSize: 12, color: colors.textMuted),
+              ),
+              if (_usingOfflineCache) ...[
+                SizedBox(height: spacing.sm),
+                const StatusPill(
+                  label: 'Mode hors ligne : cache local',
+                  icon: Icons.cloud_off_outlined,
+                  tone: StatusTone.warning,
+                ),
+              ],
+            ],
+          ),
+        ),
+        _buildSliverBody(),
+      ],
     );
   }
 
-  // Renders loading, error, empty, or paginated list states.
-  Widget _buildBody() {
+  // Renders loading, error, empty, or paginated sliver list states.
+  Widget _buildSliverBody() {
+    final spacing = context.appSpacing;
+
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SliverFillRemaining(
+        child: Center(child: CircularProgressIndicator()),
+      );
     }
 
     if (_errorMessage != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_errorMessage!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: _loadFirstPage,
-                child: const Text('Réessayer'),
-              ),
-            ],
+      return SliverFillRemaining(
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(spacing.lg),
+            child: ErrorRetryCard(
+              message: _errorMessage!,
+              onRetry: _loadFirstPage,
+            ),
           ),
         ),
       );
     }
 
     if (_policies.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(
-            _showArchived
-                ? 'Aucun contrat archivé.'
-                : 'Aucun contrat actif. Appuyez sur « Ajouter un contrat » pour commencer.',
-            textAlign: TextAlign.center,
-          ),
+      return SliverFillRemaining(
+        child: EmptyStateView(
+          icon: Icons.directions_car_outlined,
+          message: _showArchived
+              ? 'Aucun contrat archivé.'
+              : 'Aucun contrat actif. Appuyez sur « Ajouter un contrat » pour commencer.',
         ),
       );
     }
 
-    return RefreshIndicator(
-      onRefresh: _loadFirstPage,
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(spacing.lg, 0, spacing.lg, 96),
+      sliver: SliverList.builder(
         itemCount: _policies.length + (_hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == _policies.length) {
             return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: EdgeInsets.symmetric(vertical: spacing.md),
               child: Center(
                 child: OutlinedButton(
                   onPressed: _isLoadingMore ? null : _loadMore,

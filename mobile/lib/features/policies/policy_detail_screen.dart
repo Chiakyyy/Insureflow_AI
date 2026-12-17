@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../shared/widgets/sticky_bottom_bar.dart';
 import 'policies_repository.dart';
 import 'policy_document_service.dart';
 import 'policy_models.dart';
@@ -279,6 +280,19 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: detailAsync.maybeWhen(
+        data: (policy) => policy == null
+            ? null
+            : StickyBottomBar(
+                child: FilledButton.icon(
+                  onPressed: () =>
+                      context.push('/sinistres/nouveau?policyId=${policy.id}'),
+                  icon: const Icon(Icons.assignment_late_outlined),
+                  label: const Text('Déclarer un sinistre'),
+                ),
+              ),
+        orElse: () => null,
+      ),
       body: detailAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, __) => Center(
@@ -477,13 +491,6 @@ class _PolicyDetailScreenState extends ConsumerState<PolicyDetailScreen> {
                       .toList(),
                 ),
               ],
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: () =>
-                    context.push('/sinistres/nouveau?policyId=${policy.id}'),
-                icon: const Icon(Icons.assignment_late_outlined),
-                label: const Text('Déclarer un sinistre'),
-              ),
               const SizedBox(height: 10),
               if (!policy.isArchived)
                 OutlinedButton.icon(

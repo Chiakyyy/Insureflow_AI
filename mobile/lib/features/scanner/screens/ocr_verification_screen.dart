@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../shared/widgets/sticky_bottom_bar.dart';
 import '../../ai/services/ai_assistant_service.dart';
 import '../../ai/widgets/ai_consent_sheet.dart';
 import '../services/ocr_extraction_service.dart';
@@ -229,6 +230,31 @@ class _OcrVerificationScreenState extends ConsumerState<OcrVerificationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Vérification OCR')),
+      bottomNavigationBar: StickyBottomBar(
+        child: Row(
+          children: [
+            if (widget.extractionResult.rawText.trim().isNotEmpty) ...[
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isAiLoading ? null : _structureWithAi,
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                  label: Text(
+                    _isAiLoading ? 'Analyse IA...' : 'Structurer avec l’IA',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _confirm,
+                icon: const Icon(Icons.check),
+                label: const Text('Confirmer et enregistrer'),
+              ),
+            ),
+          ],
+        ),
+      ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= 720;

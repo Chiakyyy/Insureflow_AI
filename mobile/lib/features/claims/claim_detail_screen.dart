@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../shared/widgets/connected_timeline.dart';
+import '../../shared/widgets/horizontal_stage_stepper.dart';
+import '../../shared/widgets/status_pill.dart';
 import '../policies/policies_repository.dart';
 import 'claim_models.dart';
 import 'claims_repository.dart';
@@ -95,6 +98,14 @@ class _ClaimDetailScreenState extends ConsumerState<ClaimDetailScreen> {
               .where((req) => req.status == 'non_traite')
               .toList();
 
+          final stageIndex = switch (claim.status) {
+            'declare' => 0,
+            'en_verification' || 'pieces_complementaires' => 1,
+            'expertise' => 2,
+            'decision_en_cours' => 3,
+            _ => 4,
+          };
+
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(claimDetailProvider(widget.claimId));
@@ -102,17 +113,32 @@ class _ClaimDetailScreenState extends ConsumerState<ClaimDetailScreen> {
             },
             child: ListView(
               padding: const EdgeInsets.all(16),
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    claim.reference,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  Chip(label: Text(claim.statusLabel)),
-                ],
-              ),
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      claim.reference,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    StatusPill(
+                      label: claim.statusLabel,
+                      icon: Icons.circle,
+                      tone: StatusTone.info,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                HorizontalStageStepper(
+                  steps: const [
+                    'Déclaré',
+                    'Vérif.',
+                    'Expertise',
+                    'Décision',
+                    'Clôture',
+                  ],
+                  currentIndex: stageIndex,
+                ),
               if (claim.isOutOfPolicyDates) ...[
                 const SizedBox(height: 10),
                 Container(
@@ -212,17 +238,19 @@ class _ClaimDetailScreenState extends ConsumerState<ClaimDetailScreen> {
                 'Chronologie du dossier',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              const SizedBox(height: 6),
-              ...claim.statusHistory.map(
-                (entry) => ListTile(
-                  leading: const Icon(Icons.history),
-                  title: Text(entry.toStatus),
-                  subtitle: Text(
-                    '${entry.actorRole} • '
-                    '${entry.createdAt.toIso8601String().split('T').first}'
-                    '${entry.reason != null ? ' — ${entry.reason}' : ''}',
-                  ),
-                ),
+              const SizedBox(height: 10),
+              ConnectedTimeline(
+                entries: claim.statusHistory
+                    .map(
+                      (entry) => TimelineEntry(
+                        title: entry.toStatus,
+                        subtitle: '${entry.actorRole} • '
+                            '${entry.createdAt.toIso8601String().split('T').first}'
+                            '${entry.reason != null ? ' — ${entry.reason}' : ''}',
+                        isHighlighted: entry == claim.statusHistory.last,
+                      ),
+                    )
+                    .toList(),
               ),
             ],
             ),

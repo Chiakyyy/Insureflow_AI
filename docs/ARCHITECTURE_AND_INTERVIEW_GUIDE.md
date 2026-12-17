@@ -301,3 +301,10 @@ Ce document évolue à chaque phase du projet. Il synthétise les choix d'archit
 ### 3. Pitch exécutif (90 secondes)
 
 > « **InsureFlow AI** est un prototype complet d'assurance automobile en monorepo : côté assuré, une application **Flutter** (Riverpod, GoRouter, ML Kit OCR local, carte OpenStreetMap et brouillons SQLite hors ligne) ; côté gestionnaire, un back-office **React + TypeScript** déployé sur Vercel ; et au cœur, **Supabase** (PostgreSQL avec RLS multi-tenant et RBAC sur 12 tables, Storage privé par URL signées, 7 Edge Functions Deno idempotentes et Realtime) enrichi d'une IA optionnelle **Cloudflare Workers AI** protégée par masquage PII, garde-fous anti-injection et quotas atomiques. »
+
+---
+
+## Architecture Design System (`ThemeExtension` & `shared/widgets/`)
+
+- **Tokens typés (`mobile/lib/core/theme/`) :** `AppColors`, `AppSpacing` (grille 4pt/8pt) et `AppRadii` sont attachés à `ThemeData` via `ThemeExtension` et exposés par `context.appColors`, `context.appSpacing`, `context.appRadii`.
+- **Composants structurels (`mobile/lib/shared/widgets/`) :** `AppSliverScaffold`, `HeroCommandCard` (chiffres tabulaires), `StatusPill`, `HorizontalStageStepper`, `ConnectedTimeline`, `StickyBottomBar`, `SectionHeader`, `EmptyStateView` et `ErrorRetryCard` unifient la géométrie de tous les écrans sans modifier la logique métier Riverpod/Supabase/SQLite.
