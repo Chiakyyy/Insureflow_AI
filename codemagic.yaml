@@ -19,10 +19,8 @@ workflows:
           flutter build apk --debug \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
-          pwd
-          ls -la build/app/outputs/flutter-apk/
     artifacts:
-      - build/app/outputs/flutter-apk/*.apk
+      - mobile/build/app/outputs/flutter-apk/*.apk
 
   android-release-apk:
     name: InsureFlow AI — Android Signed Release APK (P9)
@@ -57,7 +55,5 @@ workflows:
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
-          pwd
-          ls -la build/app/outputs/flutter-apk/
     artifacts:
-      - build/app/outputs/flutter-apk/*.apk
+      - mobile/build/app/outputs/flutter-apk/*.apk
