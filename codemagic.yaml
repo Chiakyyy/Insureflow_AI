@@ -19,8 +19,11 @@ workflows:
           flutter build apk --debug \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          echo "PWD=$(pwd) CM_BUILD_DIR=$CM_BUILD_DIR"
+          ls -lh build/app/outputs/flutter-apk/
     artifacts:
-      - mobile/build/app/outputs/flutter-apk/*.apk
+      - build/app/outputs/flutter-apk/*.apk
+      - $CM_BUILD_DIR/mobile/build/app/outputs/flutter-apk/*.apk
 
   android-release-apk:
     name: InsureFlow AI — Android Signed Release APK (P9)
@@ -55,5 +58,8 @@ workflows:
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_PUBLISHABLE_KEY="$SUPABASE_PUBLISHABLE_KEY"
+          echo "PWD=$(pwd) CM_BUILD_DIR=$CM_BUILD_DIR"
+          ls -lh build/app/outputs/flutter-apk/
     artifacts:
-      - mobile/build/app/outputs/flutter-apk/*.apk
+      - build/app/outputs/flutter-apk/*.apk
+      - $CM_BUILD_DIR/mobile/build/app/outputs/flutter-apk/*.apk
