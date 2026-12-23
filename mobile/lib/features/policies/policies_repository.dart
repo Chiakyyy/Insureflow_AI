@@ -121,11 +121,19 @@ class PoliciesRepository {
   }) async {
     final from = page * pageSize;
     final to = from + pageSize - 1;
+    final todayIso = localTodayIso();
 
-    final rows = await _client
+    var query = _client
         .from('policies')
-        .select('*, vehicles(*), policy_documents(*)')
-        .eq('is_archived', archived)
+        .select('*, vehicles(*), policy_documents(*)');
+
+    if (archived) {
+      query = query.or('is_archived.eq.true,end_date.lt.$todayIso');
+    } else {
+      query = query.eq('is_archived', false).gte('end_date', todayIso);
+    }
+
+    final rows = await query
         .order('end_date', ascending: true)
         .range(from, to);
 

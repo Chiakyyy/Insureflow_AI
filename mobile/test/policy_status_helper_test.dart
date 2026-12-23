@@ -57,4 +57,32 @@ void main() {
       isNull,
     );
   });
+
+  test('Excludes expired policies from active tab and keeps today/future', () {
+    final today = DateTime(2026, 6, 15);
+    expect(
+      isPolicyActiveForTab(
+        isArchived: false,
+        endDate: DateTime(2026, 6, 14),
+        referenceDate: today,
+      ),
+      isFalse,
+    );
+    expect(
+      isPolicyActiveForTab(
+        isArchived: false,
+        endDate: DateTime(2026, 6, 15),
+        referenceDate: today,
+      ),
+      isTrue,
+    );
+    expect(
+      isPolicyActiveForTab(
+        isArchived: true,
+        endDate: DateTime(2026, 12, 31),
+        referenceDate: today,
+      ),
+      isFalse,
+    );
+  });
 }

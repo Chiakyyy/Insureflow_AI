@@ -552,10 +552,15 @@ class OfflineDraftsDb {
   Future<List<PolicyModel>> getCachedPolicies(String ownerId) async {
     try {
       final db = await _getDb();
+      final now = DateTime.now();
+      final todayIso =
+          '${now.year.toString().padLeft(4, '0')}-'
+          '${now.month.toString().padLeft(2, '0')}-'
+          '${now.day.toString().padLeft(2, '0')}';
       final rows = await db.query(
         'cached_policies',
-        where: 'owner_id = ? AND is_archived = 0',
-        whereArgs: [ownerId],
+        where: 'owner_id = ? AND is_archived = 0 AND end_date >= ?',
+        whereArgs: [ownerId, todayIso],
         orderBy: 'end_date ASC',
       );
 

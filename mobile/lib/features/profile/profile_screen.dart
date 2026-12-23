@@ -132,7 +132,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Widget build(BuildContext context) {
     final profileAsync = ref.watch(currentProfileProvider);
     final remindersEnabled = ref.watch(expiryRemindersEnabledProvider);
-    final diagnosticsAsync = ref.watch(sqliteDiagnosticsProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profil')),
@@ -267,83 +266,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   .cancelAll();
                             }
                           },
-                        ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final ok = await ref
-                                  .read(expiryReminderServiceProvider)
-                                  .scheduleTestNotificationInFiveSeconds();
-                              if (!context.mounted) {
-                                return;
-                              }
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    ok
-                                        ? 'Notification de test programmée dans 5 secondes.'
-                                        : 'Permission de notification refusée par le système.',
-                                  ),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.notifications_active_outlined),
-                            label: const Text('Tester une notification (5 s)'),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    const Text(
-                                      'Diagnostic cache local (SQLite)',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => ref.invalidate(
-                                        sqliteDiagnosticsProvider,
-                                      ),
-                                      child: const Text('Actualiser'),
-                                    ),
-                                  ],
-                                ),
-                                diagnosticsAsync.when(
-                                  loading: () => const Text('Chargement...'),
-                                  error: (err, _) => Text('Erreur : $err'),
-                                  data: (diag) => Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        diag.lastError == null
-                                            ? 'Statut : Initialisé'
-                                            : 'Erreur : ${diag.lastError}',
-                                      ),
-                                      Text(
-                                        'Compte : ${(Supabase.instance.client.auth.currentUser?.id ?? 'aucun').substring(0, (Supabase.instance.client.auth.currentUser?.id.length ?? 0) >= 8 ? 8 : (Supabase.instance.client.auth.currentUser?.id.length ?? 0))}',
-                                      ),
-                                      Text(
-                                        'Contrats en cache : ${diag.cachedPoliciesCount}',
-                                      ),
-                                      Text(
-                                        'Brouillons locaux : ${diag.localDraftsCount}',
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                         ),
                       ],
                     ),

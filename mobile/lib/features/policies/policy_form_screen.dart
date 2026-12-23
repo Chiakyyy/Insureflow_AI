@@ -10,10 +10,7 @@ import '../scanner/services/scanner_image_service.dart';
 
 // Holds a queued private document waiting to be uploaded on contract save.
 class PendingPolicyDocument {
-  const PendingPolicyDocument({
-    required this.documentType,
-    required this.file,
-  });
+  const PendingPolicyDocument({required this.documentType, required this.file});
 
   final String documentType;
   final PickedPolicyFile file;
@@ -93,8 +90,9 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
       _isInitializing = true;
     });
     try {
-      final policy =
-          await ref.read(policiesRepositoryProvider).fetchPolicyDetail(policyId);
+      final policy = await ref
+          .read(policiesRepositoryProvider)
+          .fetchPolicyDetail(policyId);
       if (policy != null && mounted) {
         setState(() {
           _selectedVehicleId = policy.vehicleId;
@@ -107,8 +105,8 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
             ..clear()
             ..addAll(policy.coverages);
           if (policy.deductibleAmount != null) {
-            _deductibleController.text =
-                policy.deductibleAmount!.toStringAsFixed(0);
+            _deductibleController.text = policy.deductibleAmount!
+                .toStringAsFixed(0);
           }
         });
       }
@@ -153,8 +151,9 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
       _errorMessage = null;
     });
     try {
-      final file =
-          await ref.read(policyDocumentServiceProvider).pickAndValidateFile();
+      final file = await ref
+          .read(policyDocumentServiceProvider)
+          .pickAndValidateFile();
       if (file != null && mounted) {
         setState(() {
           _queuePendingDocument(_selectedDocType, file);
@@ -309,7 +308,9 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
       );
 
       for (final pending in _pendingDocuments) {
-        await ref.read(policyDocumentServiceProvider).uploadDocument(
+        await ref
+            .read(policyDocumentServiceProvider)
+            .uploadDocument(
               file: pending.file,
               policyId: savedPolicy.id,
               vehicleId: vehicleId,
@@ -368,17 +369,6 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'Saisie manuelle : le scan caméra et l’OCR seront branchés sur ce formulaire en Phase P3.',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                    ),
                     OutlinedButton.icon(
                       onPressed: _isSaving ? null : _openScanner,
                       icon: const Icon(Icons.document_scanner_outlined),
@@ -398,11 +388,11 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                         ),
                       ),
                       OutlinedButton.icon(
-                      onPressed: _isSaving ? null : _openScanner,
-                      icon: const Icon(Icons.document_scanner_outlined),
-                      label: const Text('Scanner un document (OCR)'),
-                    ),
-                    const SizedBox(height: 16),
+                        onPressed: _isSaving ? null : _openScanner,
+                        icon: const Icon(Icons.document_scanner_outlined),
+                        label: const Text('Scanner un document (OCR)'),
+                      ),
+                      const SizedBox(height: 16),
                     ],
                     vehiclesAsync.when(
                       loading: () => const LinearProgressIndicator(),
@@ -650,8 +640,8 @@ class _PolicyFormScreenState extends ConsumerState<PolicyFormScreen> {
                     if (_pendingDocuments.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       ..._pendingDocuments.map((pending) {
-                        final sizeKb =
-                            (pending.file.bytes.length / 1024).ceil();
+                        final sizeKb = (pending.file.bytes.length / 1024)
+                            .ceil();
                         return Card(
                           margin: const EdgeInsets.only(bottom: 8),
                           child: ListTile(
